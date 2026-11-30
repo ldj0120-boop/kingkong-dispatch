@@ -4798,3 +4798,9 @@ end $$;
 revoke all on function push_health() from public;
 grant execute on function push_health() to authenticated;
 select 'b125ok';
+
+-- ===================================================================
+-- b126 — 알림 실패 이유 기록(push_log.err: 코드 · 알림 서비스 · 응답) · 라이브 적용함
+--   notify 함수: VAPID 서명 주소를 https 로(애플 403 BadJwtToken), 403 기기는 지우지 않음, 설정 읽기 실패 때 키를 새로 만들지 않음
+-- ===================================================================
+alter table push_log add column if not exists err text;

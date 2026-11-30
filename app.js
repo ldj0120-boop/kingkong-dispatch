@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "125";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "126";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -4273,11 +4273,16 @@ const Push = {
     return Push.test(kind, name, pin, (await reg.pushManager.getSubscription()).endpoint);   // b125: 휴대폰이 띄우는 가짜 알림 대신 서버가 이 기기로 실제 테스트 알림
   },
   // b125: 서버 → 이 기기 한 대로 테스트 알림, 결과(보냄/실패)를 기다려 돌려줌
-  async test(kind, name, pin, endpoint) {
+  async test(kind, name, pin, endpoint, again) {
     const c = await liveClient(), id = unwrap(await c.rpc("push_test", { p_kind: kind, p_name: name || "", p_pin: pin || "", p_endpoint: endpoint }));
     for (let i = 0; i < 24; i++) { await new Promise(r => setTimeout(r, 500)); const r = unwrap(await c.rpc("push_test_result", { p_id: id })) || {};
       if (!r.done) continue; const res = r.res || {};
       if (r.status === 200 && res.sent > 0) return { ok: true };
+      if (r.status === 200 && res.targets && !again && (res.fail || []).some(x => x === 403 || x === 410 || x === 404)) {   /* b126: 휴대폰 알림 서비스가 거절 → 이 기기 등록을 새로 만들어 한 번 더 */
+        const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription(); if (old) { try { await old.unsubscribe(); } catch (_) {} }
+        const k = await Push.key(), sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(k) });
+        unwrap(await c.rpc("push_subscribe", { p_kind: kind, p_name: name || "", p_pin: pin || "", p_sub: sub.toJSON(), p_ua: navigator.userAgent.slice(0, 200) }));
+        return Push.test(kind, name, pin, sub.endpoint, true); }
       throw new Error(`서버 알림 실패 — ${r.timeout ? "알림 서버 응답 없음" : r.status !== 200 ? `알림 서버 오류(${r.status || r.err || "?"})` : res.targets ? `휴대폰 알림 서비스가 거절(${(res.fail || []).join(",")}) — 알림 켜기를 다시 눌러 주세요` : "이 기기가 등록되지 않음"} · 본사에 알려 주세요`); }
     throw new Error("서버 알림 실패 — 12초 안에 결과가 오지 않았습니다 · 잠시 뒤 다시 눌러 주세요");
   },
@@ -5895,6 +5900,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 126, who: ["store", "center", "admin"], t: "아이폰 푸시 알림 거절(403) 고침(알림 서명 주소) · 알림 켜기에서 거절되면 기기 등록을 새로 만들어 한 번 더 시도 · 매장 입고사진의 전표 자동 분리 끔(그 전표는 파레트 '이동' 전표 — 로트 사진과 같이 봄)" },
   { b: 125, who: ["store", "center", "vendor", "admin"], t: "알림 켜기 = 서버가 이 휴대폰으로 실제 테스트 알림('✅ 킹콩 알림 연결 확인')을 보내고 결과를 표시(실패면 '알림 확인 실패') · 본사 접속 현황에 🔔 알림 상태(등록 기기 · 24시간/7일 보냄 · 실패 · 최근 발송)" },
   { b: 124, who: ["store", "center", "vendor", "admin"], t: "휴대폰 푸시 알림이 실제로 오도록 서버 발송 연결(알림 서버 함수 배포 · 알림 키 새로 발급) — 예전에 알림을 켠 휴대폰은 앱을 한 번 열면 새 키로 자동 다시 등록" },
   { b: 123, who: ["store", "center", "admin"], t: "입고사진 공유 — 매장이 섞어 올린 🧾 파레트 회수 전표 사진을 자동으로 골라 '파레트 회수 전표'로 따로 보냄(사진의 🧾 버튼으로 바로잡기) · 센터 · 본사는 사진 [선택] › 🧾 전표로 / 📷 입고 사진으로 옮기기" },
@@ -6756,7 +6762,7 @@ function openRcvReport() {
         <div class="field"><label for="rc-q">PLT 수</label><div class="stepper"><button type="button" id="rc-m" aria-label="1 줄이기">−</button><input id="rc-q" type="number" inputmode="numeric" min="1" value="${R.qty}" aria-label="PLT 수"><button type="button" id="rc-p" aria-label="1 늘리기">+</button></div></div></div>
       <div class="po-acts"><button type="button" class="po-big primary" id="rc-shoot">${ICO.cam}<b>사진 찍기</b><small>여러 장 연속으로 · 다 찍고 [완료]</small></button><input type="file" id="rc-cam" accept="image/*" capture="environment" hidden>
         <label class="po-big" for="rc-gal">${ICO.cam}<b>사진 고르기</b><small>갤러리 · 여러 장</small></label><input type="file" id="rc-gal" accept="image/*" multiple hidden></div>
-      ${R.slip.size ? `<div class="rc-slipnote">🧾 <b>파레트 회수 전표로 보이는 사진 ${R.slip.size}장</b>은 따로 '파레트 회수 전표'로 보냅니다. 아니면 사진의 <b>🧾 전표</b>를 눌러 빼고, 빠진 전표는 🧾를 눌러 넣어 주세요.</div>` : ""}${R.photos.length ? `<div class="rc-grid">${R.photos.map((p, i) => `<div class="rc-ph${R.slip.has(p) ? " is-slip" : ""}"><img src="${p}" alt="사진 ${i + 1}" data-rcv="${i}"><button type="button" class="po-x" data-rcx="${i}" aria-label="${i + 1}번 사진 빼기">${ICO.del}</button><button type="button" class="rc-slipb" data-rcs="${i}" aria-pressed="${R.slip.has(p)}" title="파레트 회수 전표 사진이면 눌러 표시">🧾${R.slip.has(p) ? " 전표" : ""}</button></div>`).join("")}</div>` : `<div class="po-empty">PLT 전체가 보이게 한 장, 라벨(바코드)이 보이게 한 장 찍으면 좋습니다</div>`}
+      ${R.slip.size ? `<div class="rc-slipnote">🧾 <b>파레트 회수 전표로 보이는 사진 ${R.slip.size}장</b>은 따로 '파레트 회수 전표'로 보냅니다. 아니면 사진의 <b>🧾 전표</b>를 눌러 빼고, 빠진 전표는 🧾를 눌러 넣어 주세요.</div>` : ""}${R.photos.length ? `<div class="rc-grid">${R.photos.map((p, i) => `<div class="rc-ph${R.slip.has(p) ? " is-slip" : ""}"><img src="${p}" alt="사진 ${i + 1}" data-rcv="${i}"><button type="button" class="po-x" data-rcx="${i}" aria-label="${i + 1}번 사진 빼기">${ICO.del}</button>${SLIP_AUTO ? `<button type="button" class="rc-slipb" data-rcs="${i}" aria-pressed="${R.slip.has(p)}" title="파레트 회수 전표 사진이면 눌러 표시">🧾${R.slip.has(p) ? " 전표" : ""}</button>` : ""}</div>`).join("")}</div>` : `<div class="po-empty">PLT 전체가 보이게 한 장, 라벨(바코드)이 보이게 한 장 찍으면 좋습니다</div>`}
       ${R.reading ? "" : R.nos.length ? `<p class="rc-nos"><b>읽힌 PLT 번호</b> ${R.nos.map(n => `<span class="tag">${esc(n)}</span>`).join(" ")}</p>` : ""}
       <div class="field" style="margin-top:10px"><label for="rc-memo">메모 (선택)</label><input id="rc-memo" value="${esc(R.memo)}" placeholder="예) 랩 찢어짐 · 박스 파손 · 수량 다름"></div>
       <section class="rc-recv" id="rc-recv"></section>
@@ -6777,8 +6783,7 @@ function openRcvReport() {
       if (bad) toast(`${F.length}장 중 ${bad}장을 읽지 못했습니다 — 그 사진만 다시 골라 주세요`);
       if (el.isConnected) draw();
       k = 0; for (const f of F) { stat(`<span class="rs-spin"></span><b>PLT 번호 읽는 중 ${++k}/${F.length}</b><small>읽은 번호 ${R.nos.length}개 · 기다리지 않고 [보내기] 해도 됩니다</small>`, "busy"); let img; try { img = await loadBitmap(f); for (const side of IOS_DEV ? [2000] : [2000, 3000]) { const raw = await readCodes(bmpCanvas(img, side), true); const ok = raw.map(x => normPlt(x)).filter(x => x.ok).map(x => x.no); if (ok.length) { ok.forEach(n => R.nos.includes(n) || R.nos.push(n)); const a2 = added.find(z => z[0] === f); if (a2) R.bc.add(a2[1]); break; } } } catch (_) {} finally { try { img?.close?.(); } catch (_) {} } }
-      R.slipBusy++; for (const [, x] of added) R.pr.set(x, await slipProb(x)); R.slipBusy--;   // b123: 전표 사진 고르기
-      if (!R.slipTouched) R.slip = slipPick(R.photos, R.pr, R.bc);
+      if (SLIP_AUTO) { R.slipBusy++; for (const [, x] of added) R.pr.set(x, await slipProb(x)); R.slipBusy--; if (!R.slipTouched) R.slip = slipPick(R.photos, R.pr, R.bc); }   /* b126: 꺼 둠 — 입고사진 속 전표는 파레트 '이동' 전표(로트 사진과 같이 봄) */
       R.reading--; if (!R.qtyTouched && R.nos.length > R.qty) R.qty = R.nos.length; if (el.isConnected) draw();
       if (!R.reading) { stat(`<b>✓ 사진 ${R.photos.length}장 준비 완료</b><small>${R.nos.length ? `PLT 번호 ${R.nos.length}개 읽음` : "PLT 번호는 못 읽었습니다(사진은 그대로 보내집니다)"} · 아래 [보내기]를 눌러 주세요</small>`, "ok"); statT = setTimeout(() => stat(""), 8000); } };
     $("#rc-cam", el).onchange = e => { const F = [...e.target.files]; e.target.value = ""; addFiles(F); };
@@ -7201,6 +7206,7 @@ const GAL_BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAA
 //   11/17~27 매장 입고사진 504장(전표 63장)을 사람이 나눠 학습한 판별기(사진 96칸 기울기 모양 HOG → 로지스틱). 한 번 보낼 때 전표는 보통 1장 →
 //   PLT 바코드가 안 읽힌 사진 중 가장 전표 같은 1장(확률 0.25 이상) + 아주 확실한 것(0.9 이상)을 전표로. 매장이 🧾를 눌러 바로잡을 수 있고, 센터 · 본사도 옮길 수 있음
 // =====================================================================
+const SLIP_AUTO = false;   // b126: 매장 입고사진에서 전표 자동 분리 끔(진천센터 요청 #27 — 그 전표는 회수 전표가 아니라 이동 전표)
 const SLIP_W = (() => { const d = {"b": 0.9443, "s": 0.004709, "q": "G/j29Bz4+u0H8hE0XB8D9wTtz+MDzuD4Bhf/AyAYDSTq4vYqNw/z3jUOIRNQ+uZB8g7r5v4R+hIp18vDEPPeDhXzCfgl4Mwj4czcHU3XvcUes6Oi6dO+9wP5CEMe7PcS7ODsK1XezNjIqZ8TMdnM3wTj9TgO0+AGF8HYERbCtQziua0nQ9/T7fXH1/IY+fHkLMTrDxvSwBYV6tCz1Mvc/gjS5QMzCgkDBvj21/by+z0fA/3c+PgBKPzd4tfX//YGBvDt4vj3+Dg3+/nzFfj79O7J18nN/+gABvL35fH1+PgJ+9rsD9zuAQsg/v4mJRomJuzfGQft+yP14/HyHQDbCgMmBfcaIxEnR/LlyRcN8zDg7PXpGwbYCg7VwLnl2QcOPNzKs/Px3iEoFitTOAIILPO3sZ65vuP68+b/Ef+xxdsc+RsvIO/0GTPYAQok4cs29dH1Fv61xNYC0c/82cnG6kTjCxAq8do3IAHuw+np9A8P4uUE8NfS89gE2Lu08eDsMQ8D4/n1Cin46vPX1RL6CfoK8Le2+fEBEfwG5vAP7BDn2erRywjyBwT5//L6AgHzAfMC7fYG6AYR6fL4AODduBvf0fvy2uQV1MDT2ffmwPE09+j28wMCOQcHBA0g5wPZ0tzi2wb40vL2zbiyw8rs+BcRDRsk+wzU+BgOBPD67OsR2tjC0t/+DR75Ikod094D+i4cFAAdEAP14uIaDevF2zAAOU8r6O8JN/0IKRD7+RkN7vIsG/7e5iTR1f7+yNE+MQYMGxX4+RrwFvDV4g/8ACHQ0Pf7y9U3Kffm8fj9Eyzd+tqbsefg5fbx9tXd+t71+9G+zd/g7gAZ7gQeJBQlOuvU5MzU38bxB+3y9Pzd1qgV3PIPEggMLivV5OruB//EFf7q//cJBzYPAgQDC9sE0xsQCPkA+Po0GgL16fEF5PkUJxwTGPQRzvUQBg7p+wD1NRQK/wQZBf1ORBfFqOwHOgwxJSsGJyMZCADzMyYD4e13XDnWzAwfXzP++dTm4vMfJgoLQDQW+QJB5uwTF9vrVkEREPgL9xEzTwb12vL/FXUn09j7+s/cPyzz5+v1CBQ1MO/iz9DnAWBKD+Pa1w80OvLAs8HJ2O79JOcEFBwaGjEY58qdmecRHxzJ8/jCGOkrE8voCQgF/iUp0d/k5Ab3ygip3dmqAc4V+dve5+zp6ukfBQHx9fT1OQ4H9OPs/+fx2unpGw7579sd2RQiBPzw7wsB8d/jB+jXLSj5lYbN5BUb5gsgAAHg3xA5C/vv3/z2V0kisqnzATQW4t7D1NLXCDtOHyYO7g8PA+7n9PXD8Q4/Dg7qBPYJOksD99fj/RV2MQ0PKSjaETg84NkHAeUTNyrl4czI2/1gRgfaz80KLDIozc3w4N0BIDseGQkBFDIuFOHCkZ/gBhITw+XpuwnhIAoBA9HR8gkL/9P9FwgZAQwMrNHTsPvJEPPY2+Xp6Oji+MfmEw3y7gH62uH17+Di4tr0/yUQ+uzXF9gHGhD59e74/Pvz/P39Lvz+8w0q9ycOE+kBIwL25dsZMgkA6M7y+voM7wQd+BYCbBbY2N3d80ImNgUO8tL2/OvKxdvZntD0fxza3+nh8U8f6c8mI9v2Dxny7wcIvvAdJL7B2+LC7RdIDvRHQv4YM0rc8h4k3fdSCra/ytO56AQW+fTj4/IXCjPQ4gwU1PdDQ/8S3OD2B03w5+nFwdby7vHF6voUBvX5KPIDxdfh9jv7FDD+DAnu/uzC3PgP+/EC+eTt+/bk6u/8CikAEQDx/Ozo5Ofy5vLx+P8A9/78+y3+6c0LHeoeCO7+/PgM+vw07hXa9xPY4xT0+Nj9JPQf/3ITzNXJyexH9RXc8Rrj7A8N3tgfKvEGKHsRzOPWzexaDd+/Fz/X7QgV3tgfLPgINQbHEEFiBQr6D928FzLO6QcQuMv3ArTXHPe/ADZm+wL30tXpOETpu/gIwsvt/a7aHiPU9svUxNxBwsjpJkLgt/BL9xwYGbPIOiHj+svWy+c+9Q8zBgQC5vYw9SkNIKfDLhgBCeUfEg4W/AYrDhP36/X+9fH7++j/8R7xDesjFBUR+f368xP7/fg="}; const bin = atob(d.q), w = new Float32Array(bin.length); for (let i = 0; i < bin.length; i++) { const v = bin.charCodeAt(i); w[i] = (v > 127 ? v - 256 : v) * d.s; } return { b: d.b, w }; })();
 async function slipHog(src, N = 96, C = 12) {
   const im = await new Promise((ok, no) => { const x = new Image(); x.onload = () => ok(x); x.onerror = no; x.src = src; });
