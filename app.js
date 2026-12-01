@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "127";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "128";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -4530,7 +4530,9 @@ async function directPanel(box, role, pre) {
   if (!box.dataset.live) { box.dataset.live = "1"; const iv = setInterval(async () => {   // b98: 실시간 — 10초마다 시트 변경 확인 → 저절로 다시 그림
       if (!box.isConnected || !box.querySelector("#dr-day")) { delete box.dataset.live; return clearInterval(iv); } if (document.hidden || box.contains(document.activeElement) && document.activeElement.tagName === "INPUT" || box.querySelector("button:disabled")) return;
       try { const D2 = await Direct.list(role, DR.day, DR.day); if (drSig(D2) !== box.dataset.sig) { const y = box.closest(".body")?.scrollTop; await directPanel(box, role, D2); if (y != null) box.closest(".body").scrollTop = y; } } catch (_) {} }, 10000); }
-  const all = (D.rows || []).filter(r => r.in_date === day);
+  if (role === "center" && coldOnly() && !FRESH.L.length) await FreshApi.list().catch(() => {});
+  const all = (D.rows || []).filter(r => r.in_date === day && (!(role === "center" && coldOnly()) || isFreshDirect(r)));   /* b128: 콜드체인센터는 신선 직출만(진천센터 출고건은 안 보임) */
+  if (role === "center" && coldOnly()) D = { ...D, sent: (D.sent || []).filter(x => x.by === "center:" + Center.name) };
   const rows = all.filter(r => (DR.f === "all" || (DR.f === "direct" ? r.direct : !r.direct)) && (!DR.q || [r.fc, r.dest, r.cate, r.bid_no, r.group_no].join(" ").includes(DR.q)));
   const groups = [...rows.reduce((m, r) => m.set(dstore(r), [...(m.get(dstore(r)) || []), r]), new Map())].sort((a, b) => (a[0] === "진천센터") - (b[0] === "진천센터") || a[0].localeCompare(b[0], "ko"));
   const sentOf = st => (D.sent || []).filter(x => x.store === st && x.in_date === day).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
@@ -5901,6 +5903,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 128, who: ["store", "center"], t: "콜드체인센터 분리 — 직출 알림에 신선 직출만(진천센터 출고건 · 진천센터 알림전달 기록은 안 보임) · 매장 입고사진 공유에 '어느 센터 물건인가요'(진천센터 / ❄ 콜드체인센터) — 콜드체인 사진은 콜드체인센터와 진천센터(통합 관제)만 봄" },
   { b: 127, who: ["admin", "center"], t: "💰 물류비 [월별] 기간에 '지난달' 추가(이번 달 바로 옆) · 하차지 지정표 낙찰일에도 '지난달'" },
   { b: 126, who: ["store", "center", "admin"], t: "아이폰 푸시 알림 거절(403) 고침(알림 서명 주소) · 알림 켜기에서 거절되면 기기 등록을 새로 만들어 한 번 더 시도 · 매장 입고사진의 전표 자동 분리 끔(그 전표는 파레트 '이동' 전표 — 로트 사진과 같이 봄)" },
   { b: 125, who: ["store", "center", "vendor", "admin"], t: "알림 켜기 = 서버가 이 휴대폰으로 실제 테스트 알림('✅ 킹콩 알림 연결 확인')을 보내고 결과를 표시(실패면 '알림 확인 실패') · 본사 접속 현황에 🔔 알림 상태(등록 기기 · 24시간/7일 보냄 · 실패 · 최근 발송)" },
@@ -6714,6 +6717,7 @@ async function pltXlsx(btn, day, G) {
 // =====================================================================
 const RCV_CATES = ["XLG", "XLS", "XLA", "XLB", "XLC", "XLE", "XLK", "XLW", "기타"];
 const RCV_CENTER = () => CFG.PILOT_CENTER || "진천센터";
+const RCV_CENTERS = () => CFG.RCV_CENTERS || [RCV_CENTER(), ...TOTE_TO().filter(x => x !== RCV_CENTER())];   /* b128: 신선(콜드체인) 입고 사진은 콜드체인센터로 — 그 센터와 진천센터(통합 관제)만 봄 */
 const RcvApi = {
   who() { return Store.name ? { k: "store", n: Store.name, p: Store.pin } : Center.name ? { k: "center", n: Center.name, p: Center.pin } : { k: "staff", n: "", p: "" }; },
   db() { const db = Demo.load(); db.rcv ||= []; db.rcvId ||= 1; return db; },
@@ -6748,7 +6752,7 @@ const RCV_MAX = 40;
 const rcvPhoto = async file => { for (const side of [900, 700]) { let img; try { img = await loadBitmap(file); return bmpCanvas(img, side).toDataURL("image/jpeg", 0.6); } catch (e) { if (side === 700) throw e; await new Promise(r => setTimeout(r, 300)); } finally { try { img?.close?.(); } catch (_) {} } } };
 // ---- 매장: 사진 보내기
 function openRcvReport() {
-  const t = today(), R = { date: t, cate: "XLG", qty: 1, qtyTouched: false, memo: "", photos: [], nos: [], reading: 0, pr: new Map(), bc: new Set(), slip: new Set(), slipTouched: false, slipBusy: 0 };
+  const t = today(), R = { date: t, cate: "XLG", qty: 1, qtyTouched: false, memo: "", photos: [], nos: [], reading: 0, pr: new Map(), bc: new Set(), slip: new Set(), slipTouched: false, slipBusy: 0, center: RCV_CENTER() };
   const el = document.createElement("div"); el.className = "sheet po-sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "입고사진 공유");
   el.innerHTML = `<header><button class="btn ghost" id="rcx" aria-label="닫기">←</button><h3>입고사진 공유 · ${esc(Store.name)}</h3></header><div class="m-tabs rc-kind" role="tablist" aria-label="보낼 사진 종류"><button type="button" role="tab" data-rck="rcv" aria-pressed="true">${ICO.cam} 입고 사진 <small>PLT</small></button><button type="button" role="tab" data-rck="pal" aria-pressed="false">🧾 파레트 회수 전표</button></div>${KEEP7}<div class="gal-entry"><button class="btn primary" id="rc-gal-all" type="button">${ICO.cam} 사진 모아보기 <small>날짜별</small></button></div><div class="rc-stat" id="rc-stat" hidden></div><div class="body" id="rc-b"></div><footer id="rc-f"></footer>`;
   document.body.appendChild(el); const close = () => el.remove(); $("#rcx", el).onclick = close;
@@ -6758,7 +6762,8 @@ function openRcvReport() {
   const stat = (html, kind) => { const b = $("#rc-stat", el); if (!b) return; b.hidden = !html; b.className = "rc-stat" + (kind ? " " + kind : ""); b.innerHTML = html || ""; };
   let statT = 0;
   const draw = () => {
-    $("#rc-b", el).innerHTML = `<p class="hint" style="margin-top:0">XLG 등 PLT가 들어오면 사진을 찍어 보내 주세요 — <b>${esc(RCV_CENTER())}</b>에 바로 알림이 갑니다.</p>
+    $("#rc-b", el).innerHTML = `<p class="hint" style="margin-top:0">XLG 등 PLT가 들어오면 사진을 찍어 보내 주세요 — <b>${esc(R.center)}</b>에 바로 알림이 갑니다.</p>
+      ${RCV_CENTERS().length > 1 ? `<section><p class="sec-t">어느 센터 물건인가요</p><div class="chips seg">${RCV_CENTERS().map(c => `<button type="button" data-rcw="${esc(c)}" aria-pressed="${R.center === c}">${/콜드체인/.test(c) ? "❄ " : ""}${esc(c)}${/콜드체인/.test(c) ? " (신선)" : ""}</button>`).join("")}</div></section>` : ""}
       <section><p class="sec-t">무엇이 들어왔나요</p><div class="chips">${RCV_CATES.map(x => `<button type="button" data-rcc="${x}" aria-pressed="${R.cate === x}">${x}</button>`).join("")}</div></section>
       <div class="po-where" style="margin-top:12px"><div class="field"><label for="rc-d">입고일</label><input type="date" id="rc-d" value="${R.date}" max="${t}"></div>
         <div class="field"><label for="rc-q">PLT 수</label><div class="stepper"><button type="button" id="rc-m" aria-label="1 줄이기">−</button><input id="rc-q" type="number" inputmode="numeric" min="1" value="${R.qty}" aria-label="PLT 수"><button type="button" id="rc-p" aria-label="1 늘리기">+</button></div></div></div>
@@ -6776,6 +6781,7 @@ function openRcvReport() {
     $("#rc-close", el).onclick = close;
     const keep = () => { R.memo = $("#rc-memo", el).value; R.date = $("#rc-d", el).value || t; };
     $$("[data-rcc]", el).forEach(b => b.onclick = () => { keep(); R.cate = b.dataset.rcc; draw(); });
+    $$("[data-rcw]", el).forEach(b => b.onclick = () => { keep(); R.center = b.dataset.rcw; draw(); });
     const q = $("#rc-q", el); q.onchange = () => { R.qty = Math.max(1, +q.value || 1); R.qtyTouched = true; keep(); draw(); };
     $("#rc-m", el).onclick = () => { keep(); R.qty = Math.max(1, R.qty - 1); R.qtyTouched = true; draw(); }; $("#rc-p", el).onclick = () => { keep(); R.qty++; R.qtyTouched = true; draw(); };
     const addFiles = async F => { keep(); const want = F.length; F = [...F].slice(0, RCV_MAX - R.photos.length); if (!F.length) return toast(`사진은 ${RCV_MAX}장까지입니다`);
@@ -6798,10 +6804,10 @@ function openRcvReport() {
       stat(`<span class="rs-spin"></span><b>사진 ${R.photos.length}장 보내는 중…</b><small>창을 닫지 말고 잠시만 기다려 주세요</small>`, "busy");
       const recv = $$("[data-rcr]", el).filter(c => c.checked).map(c => +c.dataset.rcr);
       const PS = R.photos.filter(x => R.slip.has(x)), PR = R.photos.filter(x => !R.slip.has(x));
-      try { if (PR.length) await RcvApi.add({ center: RCV_CENTER(), rcv_date: R.date, cate: R.cate, plt_qty: R.qty, memo: R.memo.trim(), plt_nos: R.nos, photos: PR });
+      try { if (PR.length) await RcvApi.add({ center: R.center, rcv_date: R.date, cate: R.cate, plt_qty: R.qty, memo: R.memo.trim(), plt_nos: R.nos, photos: PR });
         if (PS.length) await RcvApi.add({ kind: "pallet", center: RCV_CENTER(), rcv_date: R.date, cate: "파레트 회수 전표", plt_qty: null, memo: ("입고사진 공유에서 따로 보냄 " + R.memo.trim()).trim(), plt_nos: [], photos: PS });
         let rn = 0; for (const id of recv) { try { await Store.receive(id, R.memo.trim() || "입고사진 공유와 함께"); rn++; } catch (_) {} } if (rn) { toast(`입고 완료 ${rn}대도 함께 눌렀습니다`); storeLoad(true); }
-        toast(`${RCV_CENTER()}에 입고사진을 공유했습니다`); stat(`<b>✓ ${esc(RCV_CENTER())}에 보냈습니다</b><small>사진 ${PR.length}장${PS.length ? ` · 🧾 파레트 회수 전표 ${PS.length}장(따로)` : ""}${R.nos.length ? ` · PLT 번호 ${R.nos.length}개` : ""} — 아래 '보낸 보고'에서 확인</small>`, "ok"); statT = setTimeout(() => stat(""), 8000);
+        toast(`${RCV_CENTER()}에 입고사진을 공유했습니다`); stat(`<b>✓ ${esc(R.center)}에 보냈습니다</b><small>사진 ${PR.length}장${PS.length ? ` · 🧾 파레트 회수 전표 ${PS.length}장(따로)` : ""}${R.nos.length ? ` · PLT 번호 ${R.nos.length}개` : ""} — 아래 '보낸 보고'에서 확인</small>`, "ok"); statT = setTimeout(() => stat(""), 8000);
         Object.assign(R, { photos: [], nos: [], memo: "", qty: 1, qtyTouched: false, slip: new Set(), slipTouched: false }); draw(); sent();
       } catch (e) { toast(e.message); stat(`<b>보내지 못했습니다</b><small>${esc(e.message)} — 다시 [보내기]를 눌러 주세요</small>`, "bad"); if (/보냈고/.test(e.message)) { Object.assign(R, { photos: [], nos: [], memo: "", qty: 1, qtyTouched: false }); draw(); sent(); } else { b.disabled = false; draw(); } } };
     sent();
@@ -6963,7 +6969,7 @@ async function openRcvInbox() {
   const draw = async () => { await rcvRefresh(); const me = myPerson(); const L = RC.only === "new" ? RC.L.filter(rcvNeedOk) : RC.only === "mine" ? RC.L.filter(rcvMineNew) : RC.L;
     $("#ri-b", el).innerHTML = `${Center.name ? `<div class="pp-bar">담당 <b>${esc(me || "—")}</b><button type="button" class="btn sm ghost" id="ri-pp">바꾸기</button></div>` : ""}<div class="m-tabs" role="group"><button type="button" data-rio="new" aria-pressed="${RC.only === "new"}">확인 안 한 것 ${RC.L.filter(rcvNeedOk).length}</button>${me ? `<button type="button" data-rio="mine" aria-pressed="${RC.only === "mine"}">내가 안 본 것 ${RC.L.filter(rcvMineNew).length}</button>` : ""}<button type="button" data-rio="all" aria-pressed="${RC.only === "all"}">전체 · 30일</button></div>
       ${RC.only === "new" && L.length > 1 ? `<div class="row" style="justify-content:flex-end;margin:6px 0"><button type="button" class="btn sm primary" id="ri-allok">✓ ${L.length}건 모두 확인</button></div>` : ""}
-      ${L.length ? rcvGroups(L, r => `<div class="rc-item${rcvNeedOk(r) ? "" : " seen"}${rcvMineNew(r) ? " mine-new" : ""}"><button type="button" class="rc-btn rc-main" data-rio-id="${r.id}"><div>${rcvMineNew(r) ? `<i class="rc-dot" title="내가 아직 안 봄"></i>` : ""}<b>${esc(r.store)}</b> · ${dLabel(r.rcv_date)} · <b>${esc(r.cate || "")} ${r.plt_qty ?? "?"}PLT</b><br><span class="muted">사진 ${r.n_photos}장${(r.plt_nos || []).length ? ` · 번호 ${r.plt_nos.length}개` : ""}${r.memo ? " · " + esc(r.memo) : ""} · ${fmtAt(r.created_at)}</span></div><span class="sp"></span>${!rcvNeedOk(r) ? `<span class="rc-ok">${ICO.ok} 확인${rcvSeenWho(r) ? ` · ${esc(rcvSeenWho(r))}` : ""}<small>${fmtAt(r.seen_at)}</small></span>` : r.seen_at ? `<span class="flag hot">사진 ${r.n_photos - r.seen_n}장 추가됨</span>` : `<span class="flag">새 보고</span>`}</button><button type="button" class="po-x" data-rio-del="${r.id}" aria-label="${esc(r.store)} 보고 지우기">${ICO.del}</button></div>`)
+      ${L.length ? rcvGroups(L, r => `<div class="rc-item${rcvNeedOk(r) ? "" : " seen"}${rcvMineNew(r) ? " mine-new" : ""}"><button type="button" class="rc-btn rc-main" data-rio-id="${r.id}"><div>${rcvMineNew(r) ? `<i class="rc-dot" title="내가 아직 안 봄"></i>` : ""}<b>${esc(r.store)}</b>${r.center && Center.name && r.center !== Center.name ? ` <span class="tag">${/콜드체인/.test(r.center) ? "❄ " : ""}${esc(r.center)}</span>` : ""} · ${dLabel(r.rcv_date)} · <b>${esc(r.cate || "")} ${r.plt_qty ?? "?"}PLT</b><br><span class="muted">사진 ${r.n_photos}장${(r.plt_nos || []).length ? ` · 번호 ${r.plt_nos.length}개` : ""}${r.memo ? " · " + esc(r.memo) : ""} · ${fmtAt(r.created_at)}</span></div><span class="sp"></span>${!rcvNeedOk(r) ? `<span class="rc-ok">${ICO.ok} 확인${rcvSeenWho(r) ? ` · ${esc(rcvSeenWho(r))}` : ""}<small>${fmtAt(r.seen_at)}</small></span>` : r.seen_at ? `<span class="flag hot">사진 ${r.n_photos - r.seen_n}장 추가됨</span>` : `<span class="flag">새 보고</span>`}</button><button type="button" class="po-x" data-rio-del="${r.id}" aria-label="${esc(r.store)} 보고 지우기">${ICO.del}</button></div>`)
         : `<div class="po-empty">${RC.only === "new" ? "확인할 입고 보고가 없습니다" : RC.only === "mine" ? "새로 볼 보고가 없습니다" : "최근 30일 입고 보고가 없습니다"}</div>`}`;
     { const pb = $("#ri-pp", el); if (pb) pb.onclick = async () => { await pickPerson(true); draw(); }; }
     $$("[data-rio]", el).forEach(b => b.onclick = () => { RC.only = b.dataset.rio; draw(); });

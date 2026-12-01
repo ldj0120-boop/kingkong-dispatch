@@ -4804,3 +4804,23 @@ select 'b125ok';
 --   notify 함수: VAPID 서명 주소를 https 로(애플 403 BadJwtToken), 403 기기는 지우지 않음, 설정 읽기 실패 때 키를 새로 만들지 않음
 -- ===================================================================
 alter table push_log add column if not exists err text;
+
+-- ===================================================================
+-- b128 — 콜드체인센터 분리: 매장 입고사진을 받는 센터별로(진천센터 / 콜드체인센터) · 진천센터(hub_center)는 모든 센터 것 · 라이브 적용함
+-- ===================================================================
+create or replace function rcv_ctr_ok(c text, p_name text) returns boolean language sql stable security definer set search_path = public as $f$
+  select c = p_name or p_name = coalesce((select value from app_config where key = 'hub_center'), '진천센터') $f$;
+revoke all on function rcv_ctr_ok(text, text) from public, anon, authenticated;
+-- rcv_* 함수 13개의 'center = p_name' 조건을 rcv_ctr_ok(center, p_name) 으로 바꿔 다시 만듦
+do $do$ declare f record; d text;
+begin
+  for f in select p.oid from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('rcv_seen','rcv_photos','rcv_move_photos','rcv_viewed','rcv_seen_by','rcv_delete','rcv_photo_del','rcv_gallery','rcv_list','rcv_thumb_set','rcv_gallery_lite','rcv_photo_one','rcv_thumb_set_i') loop
+    d := regexp_replace(pg_get_functiondef(f.oid), '(\m[a-z_]+\.)?center\s*=\s*p_name', 'rcv_ctr_ok(\1center, p_name)', 'g'); execute d;
+  end loop;
+end $do$;
+-- rcv_add: 받는 센터는 실제 센터만(없는 이름이면 진천센터)
+do $do$ declare d text; begin
+  d := pg_get_functiondef('public.rcv_add'::regproc);
+  if position('b128' in d) = 0 then
+    d := replace(d, E'begin\n  if jsonb_typeof(ph)', E'begin\n  if not exists (select 1 from stores where name = c and kind = ''center'') then c := ''진천센터''; end if;   -- b128: 받는 센터는 실제 센터만\n  if jsonb_typeof(ph)');
+    execute d; end if; end $do$;
