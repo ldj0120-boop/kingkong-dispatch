@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "128";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "129";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5903,6 +5903,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 129, who: ["store", "center"], t: "입고사진 공유 › ❄ 콜드체인센터를 고르면 '무엇이 들어왔나요'가 쿠팡 · 배민 · 컬리 · 이마트 · 트레이더스 · 기타사입 + 🧊 냉장 / ❄ 냉동으로 바뀜(예: '쿠팡 냉장')" },
   { b: 128, who: ["store", "center"], t: "콜드체인센터 분리 — 직출 알림에 신선 직출만(진천센터 출고건 · 진천센터 알림전달 기록은 안 보임) · 매장 입고사진 공유에 '어느 센터 물건인가요'(진천센터 / ❄ 콜드체인센터) — 콜드체인 사진은 콜드체인센터와 진천센터(통합 관제)만 봄" },
   { b: 127, who: ["admin", "center"], t: "💰 물류비 [월별] 기간에 '지난달' 추가(이번 달 바로 옆) · 하차지 지정표 낙찰일에도 '지난달'" },
   { b: 126, who: ["store", "center", "admin"], t: "아이폰 푸시 알림 거절(403) 고침(알림 서명 주소) · 알림 켜기에서 거절되면 기기 등록을 새로 만들어 한 번 더 시도 · 매장 입고사진의 전표 자동 분리 끔(그 전표는 파레트 '이동' 전표 — 로트 사진과 같이 봄)" },
@@ -6716,6 +6717,17 @@ async function pltXlsx(btn, day, G) {
 //  b36 — 매장 입고 사진 보고: XLG 등 PLT가 매장에 들어오면 사진 → 진천센터(센터 '매장 입고 보고'에서 보고 [확인])
 // =====================================================================
 const RCV_CATES = ["XLG", "XLS", "XLA", "XLB", "XLC", "XLE", "XLK", "XLW", "기타"];
+/* b129: 콜드체인센터 입고사진 — 어디 물건(쿠팡 · 배민 …) + 냉장/냉동, cate 에 "쿠팡 냉장"처럼 저장 */
+const RCV_COLD = ["쿠팡", "배민", "컬리", "이마트", "트레이더스", "기타사입"], RCV_TEMP = ["냉장", "냉동"];
+const isColdC = c => /콜드체인/.test(c || "");
+const coldSplit = c => { const [b, t] = String(c || "").split(" "); return [RCV_COLD.includes(b) ? b : "쿠팡", RCV_TEMP.includes(t) ? t : "냉장"]; };
+const rcvCateFix = (cate, center) => isColdC(center) ? coldSplit(cate).join(" ") : RCV_CATES.includes(cate) ? cate : "XLG";
+function rcvCateHtml(cur, center, attr) {
+  const btn = (v, l, on) => `<button type="button" data-${attr}="${esc(v)}" aria-pressed="${on}">${l}</button>`;
+  if (!isColdC(center)) return `<div class="chips">${RCV_CATES.map(x => btn(x, x, cur === x)).join("")}</div>`;
+  const [b, t] = coldSplit(cur);
+  return `<div class="chips">${RCV_COLD.map(x => btn(`${x} ${t}`, x, x === b)).join("")}</div><div class="chips seg" style="margin-top:8px">${RCV_TEMP.map(x => btn(`${b} ${x}`, (x === "냉장" ? "🧊 " : "❄ ") + x, x === t)).join("")}</div>`;
+}
 const RCV_CENTER = () => CFG.PILOT_CENTER || "진천센터";
 const RCV_CENTERS = () => CFG.RCV_CENTERS || [RCV_CENTER(), ...TOTE_TO().filter(x => x !== RCV_CENTER())];   /* b128: 신선(콜드체인) 입고 사진은 콜드체인센터로 — 그 센터와 진천센터(통합 관제)만 봄 */
 const RcvApi = {
@@ -6764,7 +6776,7 @@ function openRcvReport() {
   const draw = () => {
     $("#rc-b", el).innerHTML = `<p class="hint" style="margin-top:0">XLG 등 PLT가 들어오면 사진을 찍어 보내 주세요 — <b>${esc(R.center)}</b>에 바로 알림이 갑니다.</p>
       ${RCV_CENTERS().length > 1 ? `<section><p class="sec-t">어느 센터 물건인가요</p><div class="chips seg">${RCV_CENTERS().map(c => `<button type="button" data-rcw="${esc(c)}" aria-pressed="${R.center === c}">${/콜드체인/.test(c) ? "❄ " : ""}${esc(c)}${/콜드체인/.test(c) ? " (신선)" : ""}</button>`).join("")}</div></section>` : ""}
-      <section><p class="sec-t">무엇이 들어왔나요</p><div class="chips">${RCV_CATES.map(x => `<button type="button" data-rcc="${x}" aria-pressed="${R.cate === x}">${x}</button>`).join("")}</div></section>
+      <section><p class="sec-t">무엇이 들어왔나요${isColdC(R.center) ? " · 냉장/냉동" : ""}</p>${rcvCateHtml(R.cate, R.center, "rcc")}</section>
       <div class="po-where" style="margin-top:12px"><div class="field"><label for="rc-d">입고일</label><input type="date" id="rc-d" value="${R.date}" max="${t}"></div>
         <div class="field"><label for="rc-q">PLT 수</label><div class="stepper"><button type="button" id="rc-m" aria-label="1 줄이기">−</button><input id="rc-q" type="number" inputmode="numeric" min="1" value="${R.qty}" aria-label="PLT 수"><button type="button" id="rc-p" aria-label="1 늘리기">+</button></div></div></div>
       <div class="po-acts"><button type="button" class="po-big primary" id="rc-shoot">${ICO.cam}<b>사진 찍기</b><small>여러 장 연속으로 · 다 찍고 [완료]</small></button><input type="file" id="rc-cam" accept="image/*" capture="environment" hidden>
@@ -6781,7 +6793,7 @@ function openRcvReport() {
     $("#rc-close", el).onclick = close;
     const keep = () => { R.memo = $("#rc-memo", el).value; R.date = $("#rc-d", el).value || t; };
     $$("[data-rcc]", el).forEach(b => b.onclick = () => { keep(); R.cate = b.dataset.rcc; draw(); });
-    $$("[data-rcw]", el).forEach(b => b.onclick = () => { keep(); R.center = b.dataset.rcw; draw(); });
+    $$("[data-rcw]", el).forEach(b => b.onclick = () => { keep(); R.center = b.dataset.rcw; R.cate = rcvCateFix(R.cate, R.center); draw(); });
     const q = $("#rc-q", el); q.onchange = () => { R.qty = Math.max(1, +q.value || 1); R.qtyTouched = true; keep(); draw(); };
     $("#rc-m", el).onclick = () => { keep(); R.qty = Math.max(1, R.qty - 1); R.qtyTouched = true; draw(); }; $("#rc-p", el).onclick = () => { keep(); R.qty++; R.qtyTouched = true; draw(); };
     const addFiles = async F => { keep(); const want = F.length; F = [...F].slice(0, RCV_MAX - R.photos.length); if (!F.length) return toast(`사진은 ${RCV_MAX}장까지입니다`);
@@ -6861,7 +6873,7 @@ async function openRcvEdit(r, after) {
   const keep = () => { E.memo = $("#re-memo", el).value; E.date = $("#re-dt", el).value || E.date; E.qty = Math.max(1, +$("#re-qn", el).value || 1); };
   const draw = () => {
     $("#re-b", el).innerHTML = `<p class="hint" style="margin-top:0">고치면 ${esc(r.center || RCV_CENTER())}에 알림이 가고, 센터가 다시 확인합니다.</p>
-      <section><p class="sec-t">무엇이 들어왔나요</p><div class="chips">${RCV_CATES.map(x => `<button type="button" data-ec="${x}" aria-pressed="${E.cate === x}">${x}</button>`).join("")}</div></section>
+      <section><p class="sec-t">무엇이 들어왔나요</p>${rcvCateHtml(E.cate, r.center, "ec")}</div></section>
       <div class="po-where" style="margin-top:12px"><div class="field"><label for="re-dt">입고일</label><input type="date" id="re-dt" value="${E.date}" max="${t}"></div>
         <div class="field"><label for="re-qn">PLT 수</label><input id="re-qn" type="number" inputmode="numeric" min="1" value="${E.qty}"></div></div>
       ${E.photos.length ? `<div class="rc-grid">${E.photos.map((p, i) => `<div class="rc-ph"><img src="${p}" alt="사진 ${i + 1}"><button type="button" class="po-x" data-ex="${i}" aria-label="${i + 1}번 사진 빼기">${ICO.del}</button></div>`).join("")}</div>` : `<div class="po-empty">사진이 한 장은 있어야 합니다</div>`}
