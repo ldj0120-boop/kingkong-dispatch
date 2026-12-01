@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "126";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "127";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -894,6 +894,7 @@ function cbRange(st) {
   if (st.cust && st.from && st.to) return st.from <= st.to ? [st.from, st.to] : [st.to, st.from];   // b112: 직접 고른 기간이 모든 보기에 우선
   if (st.dim === "day") { const [y, m] = st.mon.split("-").map(Number), e = ymd(new Date(y, m, 0)); return [`${st.mon}-01`, e > t ? t : e]; }   // 이번 달은 오늘까지
   if (st.dim === "week") { const end = addDays(monStart(t), 6); return [addDays(monStart(t), -7 * (st.weeks - 1)), end]; }
+  if (st.dim === "month" && st.months === 0) return [ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)), ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 1, 0))];   /* b127: 지난달 */
   if (st.dim === "month") { const d = new Date(+t.slice(0, 4), +t.slice(5, 7) - st.months, 1); return [ymd(d), ymd(new Date(+t.slice(0, 4), +t.slice(5, 7), 0))]; }
   const [y, m] = t.split("-").map(Number);
   return ({ month: [t.slice(0, 7) + "-01", t], prev: [ymd(new Date(y, m - 2, 1)), ymd(new Date(y, m - 1, 0))], week: [addDays(t, -6), t], q3: [ymd(new Date(y, m - 3, 1)), t], year: [`${y}-01-01`, t], custom: [st.from || t.slice(0, 7) + "-01", st.to || t] })[st.per] || [t.slice(0, 7) + "-01", t];
@@ -994,7 +995,7 @@ function costByCard(box, X) {
       <div class="frow cb-f"><span class="flab">기간</span>
         ${st.dim === "day" ? `<input type="month" id="cb-mon" value="${st.mon}" aria-label="볼 달" ${st.cust ? 'class="cb-off"' : ""}>` : ""}
         ${st.dim === "week" ? `${chip("weeks", 1, "이번 주")}${chip("weeks", 4, "최근 4주")}${chip("weeks", 8, "8주")}${chip("weeks", 12, "12주")}${chip("weeks", 26, "26주")}` : ""}
-        ${st.dim === "month" ? `${chip("months", 1, "이번 달")}${chip("months", 3, "최근 3개월")}${chip("months", 6, "6개월")}${chip("months", 12, "12개월")}${chip("months", 24, "24개월")}` : ""}
+        ${st.dim === "month" ? `${chip("months", 1, "이번 달")}${chip("months", 0, "지난달")}${chip("months", 3, "최근 3개월")}${chip("months", 6, "6개월")}${chip("months", 12, "12개월")}${chip("months", 24, "24개월")}` : ""}
         ${!timeDim ? `${chip("per", "month", "이번 달")}${chip("per", "prev", "지난달")}${chip("per", "week", "최근 7일")}${chip("per", "q3", "최근 3개월")}${chip("per", "year", "올해")}` : ""}
         <button type="button" class="fchip" id="cb-cust" aria-pressed="${!!st.cust}">📅 직접 기간</button>${st.cust ? `<input type="date" id="cb-from" value="${lo}" aria-label="시작일"> ~ <input type="date" id="cb-to" value="${hi}" aria-label="끝 날짜">` : ""}
         <span class="muted cb-rng">${lo.replace(/-/g, ".")} ~ ${hi.replace(/-/g, ".")}</span>
@@ -5900,6 +5901,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 127, who: ["admin", "center"], t: "💰 물류비 [월별] 기간에 '지난달' 추가(이번 달 바로 옆) · 하차지 지정표 낙찰일에도 '지난달'" },
   { b: 126, who: ["store", "center", "admin"], t: "아이폰 푸시 알림 거절(403) 고침(알림 서명 주소) · 알림 켜기에서 거절되면 기기 등록을 새로 만들어 한 번 더 시도 · 매장 입고사진의 전표 자동 분리 끔(그 전표는 파레트 '이동' 전표 — 로트 사진과 같이 봄)" },
   { b: 125, who: ["store", "center", "vendor", "admin"], t: "알림 켜기 = 서버가 이 휴대폰으로 실제 테스트 알림('✅ 킹콩 알림 연결 확인')을 보내고 결과를 표시(실패면 '알림 확인 실패') · 본사 접속 현황에 🔔 알림 상태(등록 기기 · 24시간/7일 보냄 · 실패 · 최근 발송)" },
   { b: 124, who: ["store", "center", "vendor", "admin"], t: "휴대폰 푸시 알림이 실제로 오도록 서버 발송 연결(알림 서버 함수 배포 · 알림 키 새로 발급) — 예전에 알림을 켠 휴대폰은 앱을 한 번 열면 새 키로 자동 다시 등록" },
@@ -7827,9 +7829,10 @@ async function openUnload() {
   const draw = async () => { let L = []; try { L = await UnloadApi.list(); } catch (e) { $("#un-b", el).textContent = "불러오기 실패: " + e.message; return; }
     st.sig = unlSig(L); const tw0 = $(".tbl-wrap:last-of-type", el), sc0 = tw0 ? tw0.scrollTop : 0;
     const last = L.reduce((a, x) => x.updated_at > a ? x.updated_at : a, ""), D = [...new Set(L.map(x => x.dest || ""))].filter(Boolean).sort((a, b) => a.localeCompare(b, "ko"));
-    const lo = st.per === "all" ? "" : st.per === "month" ? today().slice(0, 7) + "-01" : addDays(today(), -(+st.per - 1));
-    const isChg = x => /하차지 변경/.test(x.note || ""), nChg = L.filter(x => (!lo || !x.bid_date || x.bid_date >= lo) && isChg(x)).length;
-    const R = L.filter(x => (!lo || !x.bid_date || x.bid_date >= lo) && (!st.chg || isChg(x)) && (!st.dest || x.dest === st.dest) && (!st.q || [x.lot_no, x.cate, x.fc, x.load_from, x.dest, x.note].join(" ").toLowerCase().includes(st.q.toLowerCase())));
+    const pm = (() => { const t = today(); return [ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)), ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 1, 0))]; })();   /* b127: 지난달 */
+    const lo = st.per === "all" ? "" : st.per === "month" ? today().slice(0, 7) + "-01" : st.per === "prev" ? pm[0] : addDays(today(), -(+st.per - 1)), hi = st.per === "prev" ? pm[1] : "";
+    const isChg = x => /하차지 변경/.test(x.note || ""), inP = x => (!lo || !x.bid_date || x.bid_date >= lo) && (!hi || !x.bid_date || x.bid_date <= hi), nChg = L.filter(x => inP(x) && isChg(x)).length;
+    const R = L.filter(x => inP(x) && (!st.chg || isChg(x)) && (!st.dest || x.dest === st.dest) && (!st.q || [x.lot_no, x.cate, x.fc, x.load_from, x.dest, x.note].join(" ").toLowerCase().includes(st.q.toLowerCase())));
     const pv = st.pv;
     $("#un-b", el).innerHTML = `${ed ? `<div class="fr-up"><div><b>내 엑셀 올리기</b><small>하차지를 관리하는 엑셀(예: 2026_쿠팡 낙찰금액 › '종합' 시트)을 그대로 고르면 <b>낙찰일자 · 낙찰 PLT 번호 · 분류 · 출고센터 · PLT 수량 · 하차지 · 비고</b>만 골라 올립니다. <b>매입금액 · 단가 같은 칸은 이 화면에서 버려지고 서버로 가지 않습니다.</b> 올리면 목록이 통째로 바뀌고 센터 휴대폰에 알림.</small></div>
         <label class="btn primary">⬆ 엑셀 고르기<input type="file" id="un-up" accept=".xlsx,.xls,.xlsm,.csv" hidden></label></div>` : ""}
@@ -7840,7 +7843,7 @@ async function openUnload() {
           <div class="tbl-wrap" style="max-height:34vh"><table class="tbl"><thead><tr>${UNL_F.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${pv.rows.slice(0, 10).map(r => `<tr>${UNL_F.map(([k]) => `<td>${esc(r[k] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
           <div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn primary" id="un-ok"${pv.rows.length ? "" : " disabled"}>이대로 ${pv.rows.length}줄 올리기</button><button type="button" class="btn" id="un-no">취소</button></div></div>` : ""}
       <div class="frow" style="margin:10px 0 6px;flex-wrap:wrap;gap:6px;align-items:center"><input type="search" id="un-q" placeholder="낙찰 PLT 번호 · 하차지 · 센터 찾기" value="${esc(st.q)}" aria-label="찾기" style="flex:1;min-width:200px">
-        <select id="un-p" aria-label="낙찰일">${[["7", "최근 7일"], ["14", "최근 14일"], ["month", "이번 달"], ["all", "전체"]].map(([k, l]) => `<option value="${k}"${st.per === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <select id="un-p" aria-label="낙찰일">${[["7", "최근 7일"], ["14", "최근 14일"], ["month", "이번 달"], ["prev", "지난달"], ["all", "전체"]].map(([k, l]) => `<option value="${k}"${st.per === k ? " selected" : ""}>${l}</option>`).join("")}</select>
         <select id="un-d" aria-label="하차지"><option value="">하차지 전체 ${D.length}곳</option>${D.map(d => `<option${st.dest === d ? " selected" : ""}>${esc(d)}</option>`).join("")}</select>
         ${nChg ? `<button type="button" class="fchip un-chgbtn" id="un-chg" aria-pressed="${st.chg}">⚠ 하차지 변경 ${nChg}건</button>` : ""}<button type="button" class="btn" id="un-dn"${L.length ? "" : " disabled"}>⬇ 엑셀 받기</button></div>
       <div class="un-warn" role="alert">⚠ <b>하차지는 수시로 바뀔 수 있습니다.</b> 상차 · 출고 전에 <b>반드시 본사에 하차지 변경 여부를 확인</b>하세요. 본사 PC 엑셀을 저장하면 약 10~20초 안에 이 화면이 저절로 바뀝니다.</div>
