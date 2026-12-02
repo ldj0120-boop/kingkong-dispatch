@@ -4825,3 +4825,53 @@ do $do$ declare d text; begin
   if position('b128' in d) = 0 then
     d := replace(d, E'begin\n  if jsonb_typeof(ph)', E'begin\n  if not exists (select 1 from stores where name = c and kind = ''center'') then c := ''진천센터''; end if;   -- b128: 받는 센터는 실제 센터만\n  if jsonb_typeof(ph)');
     execute d; end if; end $do$;
+
+-- ===================================================================
+-- b131 — 속도: 입고사진 해시(ph_keys) · 미리보기 없는 수(th_miss)를 저장해 두고 씀(매번 전체 사진 md5 계산하던 것 제거) · 라이브 적용함
+-- ===================================================================
+alter table rcv_reports add column if not exists ph_keys text[];
+alter table rcv_reports add column if not exists th_miss int;
+create or replace function rcv_ph_keys() returns trigger language plpgsql set search_path = public as $f$
+begin
+  if tg_op = 'INSERT' or new.photos is distinct from old.photos then
+    new.ph_keys := coalesce((select array_agg(md5(e.v) order by e.i) from jsonb_array_elements_text(coalesce(new.photos, '[]')) with ordinality e(v, i)), '{}'); end if;
+  new.th_miss := (select count(*) from unnest(new.ph_keys) k(v) where not coalesce(new.thumbs ? k.v, false));
+  return new;
+end $f$;
+drop trigger if exists trg_rcv_ph_keys on rcv_reports;
+create trigger trg_rcv_ph_keys before insert or update of photos, thumbs on rcv_reports for each row execute function rcv_ph_keys();
+update rcv_reports set ph_keys = coalesce((select array_agg(md5(e.v) order by e.i) from jsonb_array_elements_text(coalesce(photos, '[]')) with ordinality e(v, i)), '{}') where ph_keys is null;
+update rcv_reports set th_miss = (select count(*) from unnest(ph_keys) k(v) where not coalesce(thumbs ? k.v, false)) where th_miss is null;
+-- 미리보기 없는 사진 목록만(앱 열 때 뒤에서 채우기용)
+create or replace function rcv_thumb_missing(p_kind text, p_name text, p_pin text, p_from date, p_to date) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $f$
+begin
+  perform rcv_actor(p_kind, p_name, p_pin);
+  if p_to - p_from > 62 then raise exception '기간이 너무 깁니다'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'h', k.v)) from rcv_reports r, unnest(r.ph_keys) k(v)
+    where r.th_miss > 0 and r.deleted_at is null and r.rcv_date between p_from and p_to and not coalesce(r.thumbs ? k.v, false)
+      and (p_kind = 'staff' or (p_kind = 'store' and r.store = p_name) or (p_kind = 'center' and rcv_ctr_ok(r.center, p_name)))), '[]');
+end $f$;
+revoke all on function rcv_thumb_missing(text,text,text,date,date) from public;
+grant execute on function rcv_thumb_missing(text,text,text,date,date) to anon, authenticated;
+-- rcv_gallery_lite: md5(사진) 대신 ph_keys · rcv_add: 60일 사진 비우기 제거(kk_storage_care 로) · kk_storage_care: 3주 지난 건 다시 보지 않음
+do $do$ declare d text; begin
+  d := pg_get_functiondef('public.rcv_gallery_lite'::regproc);
+  d := replace(d, $q$(select jsonb_agg(jsonb_build_object('i', e.i - 1, 'h', md5(e.v), 't', r.thumbs ->> md5(e.v)) order by e.i) from jsonb_array_elements_text(r.photos) with ordinality e(v, i))$q$,
+                  $q$(select jsonb_agg(jsonb_build_object('i', k.i - 1, 'h', k.v, 't', r.thumbs ->> k.v) order by k.i) from unnest(r.ph_keys) with ordinality k(v, i))$q$); execute d;
+  d := pg_get_functiondef('public.rcv_add'::regproc);
+  d := replace(d, $q$  update rcv_reports set photos = '[]' where photos <> '[]' and created_at < now() - interval '60 days';$q$, $q$  -- b131: 60일 지난 사진 비우기는 kk_storage_care(1시간마다)로 옮김 — 보낼 때마다 전체 사진을 읽던 것$q$); execute d;
+  d := pg_get_functiondef('public.kk_storage_care'::regproc);
+  d := replace(d, $q$    if keep = 0 then update rcv_reports set orig_trimmed_at = now() where id = r.id; end if;$q$, $q$    if keep = 0 or r.created_at < now() - interval '21 days' then update rcv_reports set orig_trimmed_at = now() where id = r.id; end if;   -- b131: 3주 지나면 다시 보지 않음$q$);
+  d := replace(d, $q$for r in select id, photos, thumbs from rcv_reports$q$, $q$for r in select id, photos, thumbs, created_at from rcv_reports$q$);
+  d := replace(d, $q$  delete from ledger_backups$q$, $q$  update rcv_reports set photos = '[]' where created_at < now() - interval '60 days' and n_photos > 0 and photos <> '[]';   -- b131: rcv_add 에서 옮김
+  delete from ledger_backups$q$); execute d;
+end $do$;
+-- b131-2: kk_storage_care 가 모든 줄의 사진 길이를 계산하던 것(1회 4~20초) → 날짜 · n_photos 로 먼저 거름(57ms)
+do $do$ declare d text; begin
+  d := pg_get_functiondef('public.kk_storage_care'::regproc);
+  d := replace(d, $q$where orig_trimmed_at is null and created_at < now() - interval '7 days' and jsonb_array_length(coalesce(photos, '[]')) > 0 loop$q$,
+                  $q$where id in (select id from rcv_reports where orig_trimmed_at is null and created_at < now() - interval '7 days' and n_photos > 0 offset 0) loop   -- b131: 사진 길이 계산을 전체 줄에 하지 않게$q$);
+  d := replace(d, $q$update rcv_reports set photos = '[]' where created_at < now() - interval '60 days' and n_photos > 0 and photos <> '[]';$q$,
+                  $q$update rcv_reports set photos = '[]' where id in (select id from rcv_reports where created_at < now() - interval '60 days' and n_photos > 0 offset 0) and photos <> '[]';$q$);
+  execute d; end $do$;

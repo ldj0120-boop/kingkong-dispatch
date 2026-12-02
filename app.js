@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "130";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "131";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -259,7 +259,10 @@ const Live = {
   },
   set(st) { this.state = st; paintSync(); },
   mark(ok = true) { if (ok) { this.last = new Date(); if (this.state === "offline" && navigator.onLine) this.state = LIVE ? "connecting" : "local"; } else if (!navigator.onLine) this.state = "offline"; else if (LIVE) this.state = "err"; paintSync(); },
-  fire(quiet) { if (this.cb) this.cb(quiet); },
+  fire(quiet) {   /* b131: 저장 신호가 몰려도 0.8초 안의 것은 한 번만 · 불러오는 중이면 끝난 뒤 한 번 더 */
+    this.fq = this.fq === undefined ? quiet : this.fq && quiet; clearTimeout(this.ft);
+    this.ft = setTimeout(async () => { if (!this.cb) return; if (this.busy) { this.again = true; return; } const q = this.fq; this.fq = undefined; this.busy = true;
+      try { await this.cb(q); } catch (_) {} finally { this.busy = false; if (this.again) { this.again = false; this.fire(true); } } }, 800); },
   notify() { try { if (LIVE && this.ch) this.ch.send({ type: "broadcast", event: "changed", payload: { at: Date.now() } }); } catch (_) {} },
 };
 // ---- 동기화 상태 표시(모든 화면) · 연습 모드 표시 ----
@@ -3368,7 +3371,8 @@ async function centerLoad(quiet) {
   const pp = CT.palN || 0; await palRefresh(); if (CT.loaded && (CT.palN || 0) > pp) alertLocal("파레트 회수 전표", `새 전표 ${(CT.palN || 0) - pp}건`);
   const first = !CT.loaded; CT.loaded = true; centerRender(); if (first) whatsNew("center");
   centerCostCheck();
-  missingPhotoStores().then(M => { if (M.length !== (CT.missN || 0)) { CT.missN = M.length; if (!document.querySelector(".sheet")) centerRender(); } }).catch(() => {}); storeContacts().catch(() => {});
+  if (Date.now() - (CT.missAt || 0) > 120e3) { CT.missAt = Date.now(); missingPhotoStores().then(M => { if (M.length !== (CT.missN || 0)) { CT.missN = M.length; if (!document.querySelector(".sheet")) centerRender(); } }).catch(() => {}); }   /* b131: 사진 안 온 매장 확인은 2분에 한 번 */
+  storeContacts().catch(() => {});
   const got = CT.rows.filter(d => old.has(d.id) && d.driver_name && !old.get(d.id).driver_name);
   if (got.length) alertLocal("차량 등록(배차 완료)", got.map(d => `${d.from_place}→${d.to_place} ${dLabel(d.run_date)} ${d.driver_name} ${d.vehicle_no || ""}`).join(" · "));
 }
@@ -5903,6 +5907,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 131, who: ["store", "center", "admin"], t: "속도 개선 — 앱을 열 때마다 받던 입고사진 미리보기 묶음(약 8MB)을 '미리보기 없는 사진 목록'만으로 · 저장 신호가 몰릴 때 화면을 한 번만 다시 불러옴 · 사진 안 온 매장 확인은 2분에 한 번 · 서버: 입고사진 보낼 때와 사진 모아보기에서 전체 사진을 다시 읽던 것 제거" },
   { b: 130, who: ["store", "center", "vendor"], t: "☰ 더보기의 [알림 켜기]가 설치한 앱(삼성 인터넷 등)에서도 항상 보이게 — 위 '처음 한 번만' 카드가 있을 때 숨겨지던 것 고침(경안점 #28)" },
   { b: 129, who: ["store", "center"], t: "입고사진 공유 › ❄ 콜드체인센터를 고르면 '무엇이 들어왔나요'가 쿠팡 · 배민 · 컬리 · 이마트 · 트레이더스 · 기타사입 + 🧊 냉장 / ❄ 냉동으로 바뀜(예: '쿠팡 냉장')" },
   { b: 128, who: ["store", "center"], t: "콜드체인센터 분리 — 직출 알림에 신선 직출만(진천센터 출고건 · 진천센터 알림전달 기록은 안 보임) · 매장 입고사진 공유에 '어느 센터 물건인가요'(진천센터 / ❄ 콜드체인센터) — 콜드체인 사진은 콜드체인센터와 진천센터(통합 관제)만 봄" },
@@ -7173,6 +7178,7 @@ Object.assign(RcvApi, {
     if (!LIVE) return this.db().rcv.filter(r => !r.deleted_at && (r.photos || []).length && r.rcv_date >= from && r.rcv_date <= to && (w.k === "staff" || (w.k === "store" ? r.store === w.n : r.center === w.n))).sort((a, b) => b.rcv_date.localeCompare(a.rcv_date) || String(b.created_at).localeCompare(String(a.created_at)));
     const c = await liveClient(); return unwrap(await c.rpc("rcv_gallery", { p_kind: w.k, p_name: w.n, p_pin: w.p, p_from: from, p_to: to })) || []; },
   // b100: 사진 모아보기 — 원본 대신 사진 번호 · 미리보기만(14일 33MB → 수십 KB). 원본은 누를 때 한 장씩
+  async thumbMissing(from, to) { const w = this.who(); const c = await liveClient(); return unwrap(await c.rpc("rcv_thumb_missing", { p_kind: w.k, p_name: w.n, p_pin: w.p, p_from: from, p_to: to })) || []; },
   async galleryLite(from, to) { const w = this.who(); const c = await liveClient(); return unwrap(await c.rpc("rcv_gallery_lite", { p_kind: w.k, p_name: w.n, p_pin: w.p, p_from: from, p_to: to })) || []; },
   async photoOne(id, h) { const w = this.who(); const c = await liveClient(); return unwrap(await c.rpc("rcv_photo_one", { p_kind: w.k, p_name: w.n, p_pin: w.p, p_id: id, p_h: h })); },
   async thumbSet(id, h, t) { const w = this.who(); const c = await liveClient(); return unwrap(await c.rpc("rcv_thumb_set", { p_kind: w.k, p_name: w.n, p_pin: w.p, p_id: id, p_h: h, p_thumb: t })); },
@@ -7266,7 +7272,7 @@ const KEEP7 = `<div class="keep7" role="note"><b>📌 원본 사진은 7일만 �
 let thumbBackfillDone = false;
 async function rcvThumbBackfill() {
   if (thumbBackfillDone || !LIVE || !(Store.name || Center.name) || document.hidden) return; thumbBackfillDone = true;
-  try { const L = (await RcvApi.galleryLite(addDays(today(), -8), today())).flatMap(r => (r.ph || []).filter(p => !p.t).map(p => ({ id: r.id, h: p.h })));
+  try { const L = await RcvApi.thumbMissing(addDays(today(), -8), today());   /* b131: 미리보기 없는 사진 목록만(예전엔 8일치 미리보기 전체 ~8MB를 앱 열 때마다 받음) */
     for (const x of L.slice(0, 120)) { if (document.hidden) { thumbBackfillDone = false; return; } try { const v = await RcvApi.photoOne(x.id, x.h); if (v) await RcvApi.thumbSet(x.id, x.h, await mkThumb(v)); } catch (_) {} await new Promise(r => setTimeout(r, 300)); } } catch (_) { thumbBackfillDone = false; }
 }
 setInterval(rcvThumbBackfill, 60e3); setTimeout(rcvThumbBackfill, 8000);
