@@ -4627,6 +4627,7 @@ create index if not exists center_ship_files_c on center_ship_files (center, upl
 alter table center_ship_files enable row level security;
 drop policy if exists center_ship_files_staff on center_ship_files;
 create policy center_ship_files_staff on center_ship_files for select to authenticated using (is_staff());
+grant select on center_ship_files to authenticated;   -- 2026-12-02: 표 권한 빠져 본사도 permission denied → kingkong 사이트 센터 출고 동기화 멈춤
 create or replace function ship_file_add(p_name text, p_pin text, p_center text, p_file text, p_kind text, p_days text[], p_summary jsonb, p_data text, p_by text) returns bigint
 language plpgsql security definer set search_path = public, extensions as $$
 declare s text := center_check(p_name, p_pin); nid bigint;
