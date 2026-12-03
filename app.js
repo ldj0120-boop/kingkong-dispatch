@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "132";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "133";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -4799,14 +4799,13 @@ async function viewFeedback(v) {
   $$("[data-fba], [data-fbs]", v).forEach(b => b.onclick = async () => { const card = b.closest(".fb-card"), id = +card.dataset.id, st = $("select", card).value; let body = b.dataset.fba ? $("textarea", card).value.trim() : "";
     // b62: 상태를 '완료'로 하면(답변 보내기 · 상태만 바꾸기 어느 쪽이든) 반영한 내용을 답글로 자동으로 붙여 요청자에게 알림
     if (st === "완료") { const x = L.find(y => y.id === id), typed = $("textarea", card).value.trim(); body = [x?.fix_note ? `✅ 반영 완료${x.fix_build ? ` (build ${x.fix_build})` : ""}\n${x.fix_note}` : "", typed].filter(Boolean).join("\n\n");
-      if (!body) { toast("반영한 내용을 답변 칸에 적어 주세요 — 그 글이 완료 답글로 남고 요청자에게 알림이 갑니다"); $("textarea", card).focus(); return; } }
+      /* b133: 답변 칸이 비어 있어도 완료됨(예전엔 안내만 뜨고 저장이 안 돼 새로고침하면 그대로였음) */ }
     if (b.dataset.fba && !body) return toast("답변을 적어 주세요"); b.disabled = true;
     try { await Feedback.answer(id, body, body ? (st === L.find(x => x.id === id).status && st === "접수" ? null : st) : st); toast(body ? "답변을 달았습니다 — 요청자 화면에 답글로 보이고 알림이 갑니다" : "상태를 바꿨습니다"); await re(); fbAdminCount(); } catch (e) { toast(e.message); b.disabled = false; } });
   // b61: [완료] — 반영한 내용(개발 쪽이 적어 둔 fix_note, 없으면 답변 칸 글)을 답글로 남기고 완료 → 요청자 화면에 히스토리 · 알림
   $$("[data-fbdone]", v).forEach(b => b.onclick = async () => { const card = b.closest(".fb-card"), id = +b.dataset.fbdone, x = L.find(y => y.id === id), typed = $("textarea", card).value.trim();
     const body = [x.fix_note ? `✅ 반영 완료${x.fix_build ? ` (build ${x.fix_build})` : ""}\n${x.fix_note}` : "", typed].filter(Boolean).join("\n\n");
-    if (!body) { toast("반영한 내용을 답변 칸에 적어 주세요 — 그 글이 완료 답글로 남습니다"); $("textarea", card).focus(); return; }
-    b.disabled = true; try { await Feedback.answer(id, body, "완료"); toast("완료 — 반영 내용이 답글로 남고 요청자에게 알림이 갑니다"); await re(); fbAdminCount(); } catch (e) { toast(e.message); b.disabled = false; } });
+    b.disabled = true; try { await Feedback.answer(id, body, "완료"); toast(body ? "완료 — 반영 내용이 답글로 남고 요청자에게 알림이 갑니다" : "완료했습니다(새 답글 없이 상태만)"); await re(); fbAdminCount(); } catch (e) { toast(e.message); b.disabled = false; } });
   $$("[data-fbdel]", v).forEach(b => b.onclick = () => trashAsk(`개선 요청 #${b.dataset.fbdel} 지우기`, async r => { await Admin.trashPut("feedback", +b.dataset.fbdel, null, r); toast("지웠습니다 — 설정 › 휴지통에 보관"); await re(); fbAdminCount(); }));
   $$("[data-fbrd]", v).forEach(b => b.onclick = () => { const [id, i] = b.dataset.fbrd.split(":").map(Number); trashAsk(`#${id} 답글 지우기`, async r => { await Admin.trashPut("feedback_reply", id, i, r); toast("답글을 지웠습니다 — 설정 › 휴지통에 보관"); await re(); }); });
   const fc = $("#fb-clean", v); if (fc) fc.onclick = async () => { const O = L.filter(fbOld);
@@ -5910,6 +5909,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 133, who: ["admin"], t: "개선 요청 [✓완료] · 상태 '완료'가 답변 칸이 비어 있으면 저장되지 않던 것 고침 — 비어 있으면 새 답글 없이 상태만 완료" },
   { b: 132, who: ["store", "center", "vendor"], t: "알림 켜기가 '서버 알림 확인 중…'에서 멈추던 것 — 단계마다 시간 제한(멈추면 어느 단계인지 + 삼성 인터넷 알림 허용 방법 안내) · 미리보기 채우기 서버 함수 다시 적용(경안점 #29)" },
   { b: 131, who: ["store", "center", "admin"], t: "속도 개선 — 앱을 열 때마다 받던 입고사진 미리보기 묶음(약 8MB)을 '미리보기 없는 사진 목록'만으로 · 저장 신호가 몰릴 때 화면을 한 번만 다시 불러옴 · 사진 안 온 매장 확인은 2분에 한 번 · 서버: 입고사진 보낼 때와 사진 모아보기에서 전체 사진을 다시 읽던 것 제거" },
   { b: 130, who: ["store", "center", "vendor"], t: "☰ 더보기의 [알림 켜기]가 설치한 앱(삼성 인터넷 등)에서도 항상 보이게 — 위 '처음 한 번만' 카드가 있을 때 숨겨지던 것 고침(경안점 #28)" },
