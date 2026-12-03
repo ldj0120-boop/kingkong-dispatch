@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "131";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "132";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -4266,12 +4266,15 @@ const Push = {
     if (Push.ios() && !appMode) throw new Error("아이폰은 사파리 아래 공유 버튼 → '홈 화면에 추가' → 그 아이콘으로 연 뒤 다시 눌러 주세요");
     if (INAPP) { toast("카카오톡 안 브라우저는 알림을 못 받습니다 — 기본 브라우저로 엽니다(PIN을 한 번 더 넣어 주세요)"); setTimeout(openExternal, 900); throw new Error("기본 브라우저(크롬 · 삼성 인터넷)에서 '알림 켜기'를 다시 눌러 주세요"); }
     if (!Push.supported()) throw new Error("이 브라우저는 알림을 지원하지 않습니다 — 크롬 · 삼성 인터넷(안드로이드), 사파리 홈 화면 앱(아이폰)으로 열어 주세요");
-    const perm = await Notification.requestPermission(); if (perm !== "granted") throw new Error("알림이 차단되어 있습니다 — 브라우저 설정 › 사이트 › 알림에서 허용해 주세요");
-    const reg = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+    /* b132: 단계마다 시간 제한 — 삼성 인터넷 설치 앱 등에서 등록이 멈추면 '확인 중…'에 그대로 서 있던 것(경안점 #29) */
+    const SAM = /SamsungBrowser/.test(navigator.userAgent), fix = SAM ? "휴대폰 설정 › 애플리케이션 › 삼성 인터넷(또는 킹콩 앱) › 알림 › 허용 + 삼성 인터넷 › 설정 › 사이트 및 다운로드 › 알림에서 이 사이트 허용 후 다시 눌러 주세요. 그래도 안 되면 크롬으로 열어 '홈 화면에 추가'로 설치해 주세요" : "브라우저 설정 › 사이트 › 알림에서 허용한 뒤 다시 눌러 주세요";
+    const tmo = (p, ms, step) => Promise.race([p, new Promise((_, no) => setTimeout(() => { const e = new Error(`알림 등록이 멈췄습니다(${step}) — ${fix}`); reportErr("push-" + step, e); no(e); }, ms))]);
+    const perm = await tmo(Notification.requestPermission(), 60e3, "권한"); if (perm !== "granted") throw new Error("알림이 차단되어 있습니다 — " + fix);
+    const reg = await tmo((async () => { const r = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready; return r; })(), 15e3, "서비스워커");
     if (LIVE) {
-      const sub = await Push.sub(reg); if (!sub) throw new Error("알림 서버 준비 중입니다 — 잠시 뒤 다시 눌러 주세요");
+      const sub = await tmo(Push.sub(reg), 20e3, "기기 등록"); if (!sub) throw new Error("알림 서버 준비 중입니다 — 잠시 뒤 다시 눌러 주세요");
       try { localStorage.setItem("kk_push_vk", await Push.key()); localStorage.setItem("kk_push_roles", JSON.stringify([kind + ":" + (name || "")])); } catch (_) {}
-      const c = await liveClient(); unwrap(await c.rpc("push_subscribe", { p_kind: kind, p_name: name || "", p_pin: pin || "", p_sub: sub.toJSON(), p_ua: navigator.userAgent.slice(0, 200) }));
+      const c = await liveClient(); unwrap(await tmo(c.rpc("push_subscribe", { p_kind: kind, p_name: name || "", p_pin: pin || "", p_sub: sub.toJSON(), p_ua: navigator.userAgent.slice(0, 200) }), 20e3, "서버 저장"));
     }
     try { localStorage.setItem("kk_push", "on"); } catch (_) {}
     if (!LIVE) { reg.showNotification("킹콩 배차 알림이 켜졌습니다", { body: "데모 화면이라 실제 알림은 DB 연결 뒤부터 옵니다", icon: "icon-192.png" }).catch(() => {}); return { demo: true }; }
@@ -5907,6 +5910,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 132, who: ["store", "center", "vendor"], t: "알림 켜기가 '서버 알림 확인 중…'에서 멈추던 것 — 단계마다 시간 제한(멈추면 어느 단계인지 + 삼성 인터넷 알림 허용 방법 안내) · 미리보기 채우기 서버 함수 다시 적용(경안점 #29)" },
   { b: 131, who: ["store", "center", "admin"], t: "속도 개선 — 앱을 열 때마다 받던 입고사진 미리보기 묶음(약 8MB)을 '미리보기 없는 사진 목록'만으로 · 저장 신호가 몰릴 때 화면을 한 번만 다시 불러옴 · 사진 안 온 매장 확인은 2분에 한 번 · 서버: 입고사진 보낼 때와 사진 모아보기에서 전체 사진을 다시 읽던 것 제거" },
   { b: 130, who: ["store", "center", "vendor"], t: "☰ 더보기의 [알림 켜기]가 설치한 앱(삼성 인터넷 등)에서도 항상 보이게 — 위 '처음 한 번만' 카드가 있을 때 숨겨지던 것 고침(경안점 #28)" },
   { b: 129, who: ["store", "center"], t: "입고사진 공유 › ❄ 콜드체인센터를 고르면 '무엇이 들어왔나요'가 쿠팡 · 배민 · 컬리 · 이마트 · 트레이더스 · 기타사입 + 🧊 냉장 / ❄ 냉동으로 바뀜(예: '쿠팡 냉장')" },

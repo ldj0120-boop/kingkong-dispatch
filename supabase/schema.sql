@@ -4875,3 +4875,5 @@ do $do$ declare d text; begin
   d := replace(d, $q$update rcv_reports set photos = '[]' where created_at < now() - interval '60 days' and n_photos > 0 and photos <> '[]';$q$,
                   $q$update rcv_reports set photos = '[]' where id in (select id from rcv_reports where created_at < now() - interval '60 days' and n_photos > 0 offset 0) and photos <> '[]';$q$);
   execute d; end $do$;
+
+-- b132 (2026-12-03): b131 의 th_miss · rcv_thumb_missing 이 라이브에 빠져 있던 것(테스트 블록과 함께 되돌려짐)을 다시 적용 — 위 b131 블록과 같은 내용
