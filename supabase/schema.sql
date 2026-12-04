@@ -4877,3 +4877,14 @@ do $do$ declare d text; begin
   execute d; end $do$;
 
 -- b132 (2026-12-03): b131 의 th_miss · rcv_thumb_missing 이 라이브에 빠져 있던 것(테스트 블록과 함께 되돌려짐)을 다시 적용 — 위 b131 블록과 같은 내용
+
+-- ===================================================================
+-- b134 (2026-12-04) — 하차지 변경 기록: 빈칸(없음)↔하차지는 변경으로 안 씀 · 같은 하차지가 예전에도 있었으면(줄 순서만 바뀜) 그대로 · 라이브 적용함
+--   unload_replace 의 비고 case 를 아래로 바꿈(+ left join lateral os)
+--     case when os.note is not null or os.hit then substring(os.note from '하차지 변경.*$')
+--          when o.rn is not null and o.dest is not null and x.dest is not null and o.dest <> x.dest then '하차지 변경 ' || o.dest || '→' || x.dest || ' (' || ts || ')' || coalesce(' · ' || substring(o.note from '하차지 변경.*$'), '')
+--          when o.rn is not null then substring(o.note from '하차지 변경.*$') end
+--     left join lateral (select o2.note, true hit from _ul_old o2 where o2.bid_date is not distinct from x.bid_date and o2.lot_no = x.lot_no and o2.fc = x.fc and o2.cate = x.cate
+--                          and o2.dest is not distinct from x.dest order by (o2.rn = x.rn) desc limit 1) os on true
+--   기존 비고에서 '(없음)' 들어간 하차지 변경 문구 40줄 지움
+-- ===================================================================
