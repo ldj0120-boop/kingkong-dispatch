@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "136";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "137";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5693,6 +5693,16 @@ function costAnomalies(R, H) {
     }
     if (+d.return_fare > 0) out.push({ k: "return", d, imp: +d.return_fare, t: "회차비 발생", why: `회차 ${won(d.return_fare)}원${(d.events || []).filter(e => e.kind === "return").map(e => e.reason).filter(Boolean).slice(-1).map(r => " · " + r).join("")}` });
   });
+  // b137: 소량 잦은 운행 — 같은 구간에 작은 차로 1~2PLT씩 자주 보내 PLT당 물류비가 전체의 2배 이상(예: 경산2 → 김해점 1톤 · 매일 1PLT)
+  { const lane = {}; F.forEach(d => { if (d.plt_qty == null || !(+d.plt_qty > 0) || d.type === "delivery" || d.tote) return; (lane[laneKey(d)] ||= []).push(d); });
+    const medPer = median(F.filter(d => +d.plt_qty > 0 && d.type !== "delivery").map(d => billed(d) / +d.plt_qty)) || 0, HF = fareRows(H);
+    Object.values(lane).forEach(a => { if (a.length < 6 || !medPer) return;
+      const plt = a.reduce((x, d) => x + (+d.plt_qty || 0), 0), amt = a.reduce((x, d) => x + billed(d), 0), avgP = plt / a.length, per = amt / plt;
+      if (avgP > 2.5 || per < medPer * 2) return;
+      const lk = laneKey(a[0]), byTon = {}; HF.filter(d => laneKey(d) === lk && capOf(d.vehicle_ton) >= Math.max(5, avgP * 3)).forEach(d => (byTon[+d.vehicle_ton] ||= []).push(+d.base_fare));
+      const big = Object.entries(byTon).map(([t, v]) => ({ ton: +t, med: median(v), n: v.length })).sort((x, y) => x.med / capOf(x.ton) - y.med / capOf(y.ton))[0];
+      const alt = big ? Math.ceil(plt / capOf(big.ton)) * big.med : Math.round(plt * medPer * 1.5), days = new Set(a.map(d => d.run_date)).size;
+      out.push({ k: "small", d: a[0], ids: a.map(d => d.id), imp: Math.max(0, amt - alt), t: "소량 잦은 운행", why: `${a[0].from_place} → ${a[0].to_place} ${a.length}회(${days}일) · 평균 ${avgP.toFixed(1)}PLT · 합계 ${won(amt)}원 · PLT당 ${won(Math.round(per))}원(전체 ${won(Math.round(medPer))}원의 ${(per / medPer).toFixed(1)}배) — ${big ? `모아서 ${big.ton}톤(약 ${capOf(big.ton)}PLT · ${won(big.med)}원)으로 보내면 약 ${won(alt)}원` : `모아서 보내 PLT당 평균의 1.5배 수준이면 약 ${won(alt)}원`}` }); }); }
   // 중복 의심(같은 날 · 구간 · PLT · 기사 · 차량)
   const dk = {}; F.forEach(d => { if (!d.driver_name) return; const k = [d.run_date, d.from_place, d.to_place, d.plt_qty, d.driver_name, d.vehicle_no].join("|"); (dk[k] ||= []).push(d); });
   Object.values(dk).filter(a => a.length > 1).forEach(a => a.slice(1).forEach(d => out.push({ k: "dup", d, imp: billed(d), t: "중복 청구 의심", why: `같은 날 · 구간 · PLT · 기사 · 차량이 ${a.length}건 (#${a.map(x => x.id).join(", #")})` })));
@@ -5703,7 +5713,7 @@ function costAnomalies(R, H) {
     if (d0) out.push({ k: "trend", d: d0, imp: Math.round((m1 - m0) * a.length), t: "구간 단가 오름세", why: `${f} → ${t} ${ton}톤 기본운임 중앙값 ${won(m0)} → ${won(m1)}원(+${Math.round((m1 / m0 - 1) * 100)}%, ${a.length}건) — 단가 확인`, lane: true }); } } });
   return out.sort((a, b) => (b.pri || 0) - (a.pri || 0) || b.imp - a.imp);
 }
-const ANOM_LABEL = { bad: "금액 오류 의심", high: "평균보다 비쌈", extra: "추가운임 과다", noreason: "사유 없음", lowload: "적재율 낮음", return: "회차비", dup: "중복 의심", trend: "단가 오름세" };
+const ANOM_LABEL = { small: "소량 잦은 운행", bad: "금액 오류 의심", high: "평균보다 비쌈", extra: "추가운임 과다", noreason: "사유 없음", lowload: "적재율 낮음", return: "회차비", dup: "중복 의심", trend: "단가 오름세" };
 // ---------- 절감 솔루션 ----------
 function costSavings(R, H) {
   const B = costBase(H), F = fareRows(R), sol = [];
@@ -5711,6 +5721,10 @@ function costSavings(R, H) {
   const lows = costAnomalies(R, H).filter(x => x.k === "lowload" && x.imp > 0);
   if (lows.length) sol.push({ k: "downsize", t: "차종 낮추기 (적재율 40% 미만)", save: lows.reduce((a, x) => a + x.imp, 0), n: lows.length, ids: lows.map(x => x.d.id), est: lows.some(x => x.est),
     how: "요청할 때 PLT에 맞는 차종을 적어 보내세요(노선 템플릿 차종 · '희망 차종'). 같은 구간 작은 차 실적 단가와의 차이로 계산", top: topLanes(lows.map(x => x.d)) });
+  // b137: 소량 잦은 운행 → 모아 보내기
+  const sm = costAnomalies(R, H).filter(x => x.k === "small" && x.imp > 0);
+  if (sm.length) sol.push({ k: "batch", t: "소량 모아 보내기 (같은 구간 1~2PLT씩 자주)", save: sm.reduce((a, x) => a + x.imp, 0), n: sm.reduce((a, x) => a + x.ids.length, 0), ids: sm.flatMap(x => x.ids),
+    how: "매일 1~2PLT씩 작은 차로 보내지 말고, 며칠 모아 큰 차 한 대로(예: 주 2회). 금액은 같은 구간 큰 차 실적 단가로 계산", top: topLanes(F.filter(d => sm.some(x => x.ids.includes(d.id)))) });
   // 2) 합차: 같은 날 · 같은 상차지에서 여러 대, PLT 합이 한 대(가장 큰 차)에 들어감
   const g = {}; F.forEach(d => { if (d.plt_qty == null) return; (g[[d.run_date, d.type, d.from_place].join("|")] ||= []).push(d); });
   const merges = []; Object.values(g).forEach(a => { if (a.length < 2) return; const big = a.slice().sort((x, y) => (+y.vehicle_ton || 0) - (+x.vehicle_ton || 0))[0], cap = capOf(big.vehicle_ton); if (!cap) return;
@@ -5859,6 +5873,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 137, who: ["admin", "center"], t: "💰 물류비 이상에 '소량 잦은 운행' 추가 — 같은 구간에 작은 차로 1~2PLT씩 자주 보내 PLT당 물류비가 전체의 2배 넘는 곳(예: 경산2 → 김해점 1톤 26회 · PLT당 14만원) · 절감 솔루션 '소량 모아 보내기'" },
   { b: 136, who: ["center"], t: "출고 PLT 등록 — 10일 동안 쓰지 않은 [+ 번호 없는 PLT] · [+ 데드우드] · [모두 지우기] 버튼 정리(본사 결정)" },
   { b: 135, who: ["store", "center", "vendor", "admin"], t: "전체 점검 — 휴대폰이 잠들었다 깨면 실시간 연결을 다시 맺음(매장 화면 '연결 끊김'이 오래 보이던 것) · 알림 켜기 시간 제한이 끝난 뒤 가짜 오류를 남기던 것 · 안 쓰는 코드 정리 · 서버: 본사 PIN 목록 오류 · 기능 사용 감시 권한 · 본사 화면 조회 속도(권한 검사 한 번만)" },
   { b: 133, who: ["admin"], t: "개선 요청 [✓완료] · 상태 '완료'가 답변 칸이 비어 있으면 저장되지 않던 것 고침 — 비어 있으면 새 답글 없이 상태만 완료" },
