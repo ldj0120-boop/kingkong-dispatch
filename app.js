@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "137";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "138";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -3414,7 +3414,7 @@ async function centerCostCheck(force) {
   if (!Center.hub || (!force && CT.costAt && Date.now() - CT.costAt < 30 * 60 * 1000)) return; CT.costAt = Date.now();
   try { const H = await Center.cost(), t = today(), R = H.filter(d => d.run_date >= t.slice(0, 7) + "-01" && d.run_date <= t && counted(d)), A = costAnomalies(R, H);
     const key = "kk_cost_seen_" + Center.name; let seen = null; try { seen = JSON.parse(localStorage.getItem(key) || "null"); } catch (_) {}
-    const ids = A.map(x => x.k + ":" + (x.d ? x.d.id : x.t)), fresh = A.filter((x, i) => seen && !seen.includes(ids[i]));
+    const ids = A.map(x => x.k + ":" + (x.d ? x.d.id : x.t)), fresh = A.filter((x, i) => seen && !seen.includes(ids[i]) && !["nofare", "store", "small", "trend"].includes(x.k));
     if (fresh.length) alertLocal("물류비 이상", `새 ${fresh.length}건 — ${fresh.slice(0, 2).map(x => x.t).join(" · ")}`);
     try { localStorage.setItem(key, JSON.stringify(ids.slice(0, 300))); } catch (_) {}
     const sig = ids.join(","); CT.costA = A; if ((CT.costN || 0) !== A.length || CT.costSig !== sig) { CT.costN = A.length; CT.costSig = sig; if (!document.querySelector(".sheet")) centerRender(); }
@@ -5687,7 +5687,8 @@ function costAnomalies(R, H) {
     if (bm && bill > bm.med * (1 + COST_PCT / 100) && bill - bm.med >= 30000) out.push({ k: "high", d, imp: bill - bm.med, t: "같은 구간 평균보다 비쌈", why: `${won(bill)}원 — 같은 구간 · ${d.vehicle_ton || "?"}톤 중앙값 ${won(bm.med)}원(${bm.n}건)보다 +${Math.round((bill / bm.med - 1) * 100)}%` });
     if (+d.extra_fare >= 100000 || (+d.extra_fare > 0 && +d.extra_fare >= +d.base_fare * 0.5)) out.push({ k: "extra", d, imp: +d.extra_fare, t: "추가운임 과다", why: `추가 ${won(d.extra_fare)}원(기본의 ${Math.round(+d.extra_fare / +d.base_fare * 100)}%)${d.extra_reason ? " · " + d.extra_reason : " · 사유 없음"}` });
     else if (+d.extra_fare > 0 && !String(d.extra_reason || "").trim()) out.push({ k: "noreason", d, imp: +d.extra_fare, t: "추가운임 사유 없음", why: `추가 ${won(d.extra_fare)}원인데 대기 · 경유 등 사유가 비어 있음` });
-    const cap = capOf(d.vehicle_ton); if (cap && d.plt_qty != null && +d.vehicle_ton >= 5 && +d.plt_qty / cap < 0.4) {
+    if (+d.rate_fare > 0 && +d.base_fare > +d.rate_fare * 1.1 && +d.base_fare - +d.rate_fare >= 20000) out.push({ k: "rate", d, imp: +d.base_fare - +d.rate_fare, t: "운임표보다 비쌈", why: `기본 ${won(d.base_fare)}원 — 운임표 ${won(d.rate_fare)}원보다 ${won(+d.base_fare - +d.rate_fare)}원(+${Math.round((+d.base_fare / +d.rate_fare - 1) * 100)}%) 비쌈` });   /* b138 */
+    const cap = capOf(d.vehicle_ton); if (cap && d.plt_qty != null && cap >= 4 && +d.plt_qty / cap < (+d.vehicle_ton >= 5 ? 0.4 : 0.3)) {   /* b138: 2.5톤 이상 작은 차도(30% 미만) */
       const small = Object.keys(B.base).filter(k => k.startsWith(laneKey(d) + "|")).map(k => ({ ton: +k.split("|").pop(), med: B.base[k] })).filter(x => x.ton && x.ton < +d.vehicle_ton && capOf(x.ton) >= +d.plt_qty).sort((a, b) => a.med - b.med)[0];
       out.push({ k: "lowload", d, imp: small ? Math.max(0, +d.base_fare - small.med) : Math.round(+d.base_fare * 0.25), t: "적재율 낮음", why: `${d.vehicle_ton}톤(약 ${cap}PLT)에 ${d.plt_qty}PLT(${Math.round(+d.plt_qty / cap * 100)}%)${small ? ` — 같은 구간 ${small.ton}톤 중앙값 ${won(small.med)}원` : " — 작은 차 추정 절감 25%"}`, est: !small });
     }
@@ -5702,7 +5703,15 @@ function costAnomalies(R, H) {
       const lk = laneKey(a[0]), byTon = {}; HF.filter(d => laneKey(d) === lk && capOf(d.vehicle_ton) >= Math.max(5, avgP * 3)).forEach(d => (byTon[+d.vehicle_ton] ||= []).push(+d.base_fare));
       const big = Object.entries(byTon).map(([t, v]) => ({ ton: +t, med: median(v), n: v.length })).sort((x, y) => x.med / capOf(x.ton) - y.med / capOf(y.ton))[0];
       const alt = big ? Math.ceil(plt / capOf(big.ton)) * big.med : Math.round(plt * medPer * 1.5), days = new Set(a.map(d => d.run_date)).size;
-      out.push({ k: "small", d: a[0], ids: a.map(d => d.id), imp: Math.max(0, amt - alt), t: "소량 잦은 운행", why: `${a[0].from_place} → ${a[0].to_place} ${a.length}회(${days}일) · 평균 ${avgP.toFixed(1)}PLT · 합계 ${won(amt)}원 · PLT당 ${won(Math.round(per))}원(전체 ${won(Math.round(medPer))}원의 ${(per / medPer).toFixed(1)}배) — ${big ? `모아서 ${big.ton}톤(약 ${capOf(big.ton)}PLT · ${won(big.med)}원)으로 보내면 약 ${won(alt)}원` : `모아서 보내 PLT당 평균의 1.5배 수준이면 약 ${won(alt)}원`}` }); }); }
+      out.push({ k: "small", d: a[0], rows: a, ids: a.map(d => d.id), lane: true, imp: Math.max(0, amt - alt), t: "소량 잦은 운행", why: `${a[0].from_place} → ${a[0].to_place} ${a.length}회(${days}일) · 평균 ${avgP.toFixed(1)}PLT · 합계 ${won(amt)}원 · PLT당 ${won(Math.round(per))}원(전체 ${won(Math.round(medPer))}원의 ${(per / medPer).toFixed(1)}배) — ${big ? `모아서 ${big.ton}톤(약 ${capOf(big.ton)}PLT · ${won(big.med)}원)으로 보내면 약 ${won(alt)}원` : `모아서 보내 PLT당 평균의 1.5배 수준이면 약 ${won(alt)}원`}` }); }); }
+  // b138: 매장(하차지)별 PLT당 물류비가 다른 매장 중앙값의 2배 이상 — 운행이 드물어 '소량 잦은 운행'에 안 걸리는 곳까지
+  { const st = {}; F.forEach(d => { if (d.type === "delivery" || d.tote || !(+d.plt_qty > 0)) return; (st[d.to_place] ||= []).push(d); });
+    const per = Object.entries(st).map(([k, a]) => { const plt = a.reduce((x, d) => x + +d.plt_qty, 0), amt = a.reduce((x, d) => x + billed(d) + (+d.return_fare || 0), 0); return { k, a, plt, amt, per: amt / plt }; }).filter(x => x.a.length >= 2);
+    const med = median(per.map(x => x.per)) || 0, flagged = new Set(out.filter(x => x.k === "small").map(x => x.d.to_place));
+    per.filter(x => med && x.per >= med * 2 && x.amt >= 300000 && !flagged.has(x.k)).forEach(x => { const lanes = {}; x.a.forEach(d => { const k = `${d.from_place} ${+d.vehicle_ton || "?"}톤`; (lanes[k] ||= []).push(d); });
+      out.push({ k: "store", d: x.a[0], rows: x.a, ids: x.a.map(d => d.id), lane: true, imp: Math.round(x.amt - x.plt * med * 1.3), t: "매장 PLT당 물류비 높음", why: `${x.k} ${x.a.length}대 · ${x.plt}PLT · ${won(x.amt)}원 — PLT당 ${won(Math.round(x.per))}원(매장 중앙값 ${won(Math.round(med))}원의 ${(x.per / med).toFixed(1)}배) · 주로 ${Object.entries(lanes).sort((p, q) => q[1].length - p[1].length).slice(0, 3).map(([k, L]) => `${k} ${L.length}대`).join(", ")}` }); }); }
+  // b138: 운행 끝났는데 7일 넘게 금액 미입력 — 금액이 빠지면 이상 감지도 안 됨
+  R.filter(d => ["done", "checked", "confirmed"].includes(d.status) && d.base_fare == null && d.type !== "delivery" && d.run_date <= addDays(today(), -7)).forEach(d => out.push({ k: "nofare", d, imp: 0, t: "금액 미입력 7일 넘음", why: `${dLabel(d.run_date)} 운행 완료 · 기본운임이 비어 있음 — 금액이 없으면 이상 · 절감 계산에서 빠집니다` }));
   // 중복 의심(같은 날 · 구간 · PLT · 기사 · 차량)
   const dk = {}; F.forEach(d => { if (!d.driver_name) return; const k = [d.run_date, d.from_place, d.to_place, d.plt_qty, d.driver_name, d.vehicle_no].join("|"); (dk[k] ||= []).push(d); });
   Object.values(dk).filter(a => a.length > 1).forEach(a => a.slice(1).forEach(d => out.push({ k: "dup", d, imp: billed(d), t: "중복 청구 의심", why: `같은 날 · 구간 · PLT · 기사 · 차량이 ${a.length}건 (#${a.map(x => x.id).join(", #")})` })));
@@ -5713,7 +5722,7 @@ function costAnomalies(R, H) {
     if (d0) out.push({ k: "trend", d: d0, imp: Math.round((m1 - m0) * a.length), t: "구간 단가 오름세", why: `${f} → ${t} ${ton}톤 기본운임 중앙값 ${won(m0)} → ${won(m1)}원(+${Math.round((m1 / m0 - 1) * 100)}%, ${a.length}건) — 단가 확인`, lane: true }); } } });
   return out.sort((a, b) => (b.pri || 0) - (a.pri || 0) || b.imp - a.imp);
 }
-const ANOM_LABEL = { small: "소량 잦은 운행", bad: "금액 오류 의심", high: "평균보다 비쌈", extra: "추가운임 과다", noreason: "사유 없음", lowload: "적재율 낮음", return: "회차비", dup: "중복 의심", trend: "단가 오름세" };
+const ANOM_LABEL = { small: "소량 잦은 운행", store: "매장 PLT당 높음", rate: "운임표 초과", nofare: "금액 미입력", bad: "금액 오류 의심", high: "평균보다 비쌈", extra: "추가운임 과다", noreason: "사유 없음", lowload: "적재율 낮음", return: "회차비", dup: "중복 의심", trend: "단가 오름세" };
 // ---------- 절감 솔루션 ----------
 function costSavings(R, H) {
   const B = costBase(H), F = fareRows(R), sol = [];
@@ -5755,16 +5764,44 @@ function costSavings(R, H) {
 }
 function topLanes(L) { const g = {}; L.forEach(d => { const k = `${d.from_place} → ${d.to_place} ${d.vehicle_ton || ""}톤`; g[k] = (g[k] || 0) + 1; }); return Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} · ${n}건`); }
 function costAlertHtml(A) {
-  if (!A.length) return `<div class="late-ok">✓ 물류비 이상 없음 <span class="muted">(같은 구간 · 톤수 평균 대비 +${COST_PCT}% · 추가운임 · 적재율 · 회차 · 중복 · 단가 오름세 기준)</span></div>`;
+  if (!A.length) return `<div class="late-ok">✓ 물류비 이상 없음 <span class="muted">(같은 구간 · 톤수 평균 대비 +${COST_PCT}% · 운임표 · 추가운임 · 적재율 · 회차 · 중복 · 단가 오름세 · 소량 잦은 운행 · 매장 PLT당 · 금액 미입력 기준)</span></div>`;
   const by = {}; A.forEach(x => (by[x.k] ||= []).push(x)); const imp = A.reduce((a, x) => a + x.imp, 0);
   let fold = false; try { fold = localStorage.getItem("kk_ca_fold") === "1"; } catch (_) {}
   return `<section class="late-strip cost-strip${fold ? " folded" : ""}" aria-label="물류비 이상 알림"><header><b>⚠ 물류비 이상 ${A.length}건</b><span class="muted">영향 금액 약 ${won(imp)}원 · ${Object.entries(by).map(([k, L]) => `${ANOM_LABEL[k]} ${L.length}`).join(" · ")}</span><span class="sp"></span><button class="btn sm" id="ca-all">대장에서 모두 보기</button><button type="button" class="btn sm ca-fold" data-cafold aria-label="접기 · 펼치기"><span class="f-on">접기 ▲</span><span class="f-off">펼치기 ▼</span></button></header>
     <div class="late-cards">${A.slice(0, 8).map(x => `<article class="late-card k-${x.k === "return" || x.k === "lowload" ? "load" : "wait"}" data-ca="${x.d.id}" tabindex="0" role="button">
       <div class="row" style="justify-content:space-between;gap:6px"><b class="late-k">${esc(x.t)}</b>${typeTag(x.d.type)}</div>
-      <div class="kroute">${esc(x.d.from_place)} → ${esc(x.d.type === "delivery" ? "고객" : x.d.to_place)}</div>
+      <div class="kroute">${x.k === "store" ? `${esc(x.d.to_place)} (매장 전체)` : `${esc(x.d.from_place)} → ${esc(x.d.type === "delivery" ? "고객" : x.d.to_place)}`}</div>
       <div class="kmeta">#${x.d.id} · ${dLabel(x.d.run_date)}${x.d.vehicle_ton ? ` · ${x.d.vehicle_ton}톤` : ""}${x.d.plt_qty != null ? ` · ${x.d.plt_qty}PLT` : ""} · ${x.d.origin === "sheet" ? "시트" : "앱"}</div>
       <div class="late-why">${esc(x.why)}</div>
-      ${x.lane ? "" : `<button class="btn sm" data-cq="${x.d.id}">더한물류에 질문</button>`}</article>`).join("")}${A.length > 8 ? `<div class="late-more">외 ${A.length - 8}건</div>` : ""}</div></section>`;
+      ${x.lane ? "" : `<button class="btn sm" data-cq="${x.d.id}">더한물류에 질문</button>`}</article>`).join("")}${A.length > 8 ? `<button type="button" class="late-more ca-more" data-camore="${CA_REG.push(A) - 1}">외 ${A.length - 8}건 — 전체 ${A.length}건 목록 보기 ›</button>` : ""}</div></section>`;
+}
+/* b138: 물류비 이상 전체 목록 — 종류별 · 찾기 · 금액순/날짜순 · 건마다 열기 · 더한물류에 질문 · 대상 건 보기 */
+const CA_REG = [];
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-camore]"); if (!b) return; e.stopPropagation(); openAnomalyList(CA_REG[+b.dataset.camore] || []); }, true);
+function openAnomalyList(A) {
+  const st = { k: "", q: "", sort: "imp" }, el = document.createElement("div"); el.className = "sheet wide-sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "물류비 이상 전체");
+  el.innerHTML = `<header><button class="btn ghost" aria-label="닫기">←</button><h3>⚠ 물류비 이상 전체 ${A.length}건</h3></header><div class="body" id="al-b"></div>`;
+  document.body.appendChild(el); $("header button", el).onclick = () => el.remove();
+  const by = {}; A.forEach(x => (by[x.k] ||= []).push(x));
+  const open = d => { if (!Center.name) { const f = (S.rowsAll || []).find(x => x.id === d.id) || d; openEdit(f); } else if (typeof centerDetail === "function") centerDetail(d); };
+  const ask = a => Center.name ? Center.ask(a.d.id, `[물류비 확인 · ${Center.name}] ${a.t} — ${a.why}. 확인 부탁드립니다.`) : Admin.comment(a.d.id, `[물류비 확인] ${a.t} — ${a.why}. 확인 부탁드립니다.`);
+  const draw = () => { const q = st.q.toLowerCase();
+    let L = A.filter(x => (!st.k || x.k === st.k) && (!q || [x.d.id, x.d.from_place, x.d.to_place, x.t, x.why, x.d.driver_name, x.d.run_date].join(" ").toLowerCase().includes(q)));
+    L = L.slice().sort((a, b) => st.sort === "date" ? String(b.d.run_date).localeCompare(String(a.d.run_date)) : b.imp - a.imp);
+    $("#al-b", el).innerHTML = `<div class="frow" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button type="button" class="fchip" data-alk="" aria-pressed="${!st.k}">전체 ${A.length}</button>${Object.entries(by).sort((a, b) => b[1].reduce((s, x) => s + x.imp, 0) - a[1].reduce((s, x) => s + x.imp, 0)).map(([k, X]) => `<button type="button" class="fchip" data-alk="${k}" aria-pressed="${st.k === k}">${esc(ANOM_LABEL[k] || k)} ${X.length}${X.some(x => x.imp) ? ` · ${man(X.reduce((s, x) => s + x.imp, 0))}원` : ""}</button>`).join("")}</div>
+      <div class="frow" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"><input type="search" id="al-q" placeholder="매장 · 상차지 · #번호 · 기사 찾기" value="${esc(st.q)}" style="flex:1;min-width:180px"><button type="button" class="fchip" data-als="imp" aria-pressed="${st.sort === "imp"}">영향 금액순</button><button type="button" class="fchip" data-als="date" aria-pressed="${st.sort === "date"}">날짜순</button><span class="muted">${L.length}건 · 영향 약 ${won(L.reduce((s, x) => s + x.imp, 0))}원</span></div>
+      <div class="al-list">${L.map((x, i) => `<div class="al-it k-${x.k}"><div class="al-h"><b>${esc(x.t)}</b>${typeTag(x.d.type)}<span class="sp"></span>${x.imp ? `<b class="al-imp">${won(x.imp)}원</b>` : ""}</div>
+        <div><b>${x.k === "store" ? `${esc(x.d.to_place)} <small>(이 매장으로 간 전체)</small>` : `${esc(x.d.from_place)} → ${esc(x.d.type === "delivery" ? "고객" : x.d.to_place)}`}</b> <span class="muted">${x.rows ? `${x.rows.length}건` : `#${x.d.id} · ${dLabel(x.d.run_date)}${x.d.vehicle_ton ? ` · ${x.d.vehicle_ton}톤` : ""}${x.d.plt_qty != null ? ` · ${x.d.plt_qty}PLT` : ""}${x.d.base_fare != null ? ` · ${won(billed(x.d))}원` : ""}${x.d.driver_name ? ` · ${esc(x.d.driver_name)}` : ""}`}</span></div>
+        <div class="late-why">${esc(x.why)}</div>
+        <div class="row" style="gap:6px;margin-top:6px">${x.rows ? `<button type="button" class="btn sm" data-alr="${i}">대상 ${x.rows.length}건 보기</button>` : `<button type="button" class="btn sm" data-alo="${i}">이 건 열기</button>`}${x.lane ? "" : `<button type="button" class="btn sm ghost" data-alq="${i}">더한물류에 질문</button>`}</div></div>`).join("") || `<p class="muted">해당하는 건이 없습니다</p>`}</div>`;
+    $$("[data-alk]", el).forEach(b => b.onclick = () => { st.k = b.dataset.alk; draw(); });
+    $$("[data-als]", el).forEach(b => b.onclick = () => { st.sort = b.dataset.als; draw(); });
+    let qt; $("#al-q", el).oninput = e => { clearTimeout(qt); qt = setTimeout(() => { st.q = e.target.value.trim(); draw(); const i = $("#al-q", el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+    $$("[data-alo]", el).forEach(b => b.onclick = () => open(L[+b.dataset.alo].d));
+    $$("[data-alr]", el).forEach(b => b.onclick = () => { const x = L[+b.dataset.alr]; costListSheet(x.rows, `${x.t} · ${x.d.from_place} → ${x.d.to_place}`); });
+    $$("[data-alq]", el).forEach(b => b.onclick = async () => { b.disabled = true; try { await ask(L[+b.dataset.alq]); toast("질문을 남겼습니다 — 더한물류 화면에 바로 보입니다"); b.textContent = "질문함 ✓"; } catch (e) { toast(e.message); b.disabled = false; } });
+  };
+  draw();
 }
 function costSaveHtml(SV) {
   const tot = SV.reduce((a, s) => a + s.save, 0);
@@ -5786,7 +5823,7 @@ function bindCostExtras(v, A, SV) {
 // ---------- 새 이상이 생기면 알림(관리자 화면이 켜져 있을 때 · 휴대폰 알림 허용 시 OS 알림) ----------
 function costAlertCheck(first) {
   try {
-    const t = today(), R = S.rowsRaw.filter(d => d.run_date >= addDays(t, -14) && d.run_date <= t), A = costAnomalies(R, S.rowsRaw).filter(x => x.k !== "trend");
+    const t = today(), R = S.rowsRaw.filter(d => d.run_date >= addDays(t, -14) && d.run_date <= t), A = costAnomalies(R, S.rowsRaw).filter(x => !["trend", "nofare", "store", "small"].includes(x.k));
     let seen = []; try { seen = JSON.parse(localStorage.getItem("kk_cost_seen") || "[]"); } catch (_) {}
     const key = x => x.k + ":" + x.d.id, fresh = A.filter(x => !seen.includes(key(x)));
     try { localStorage.setItem("kk_cost_seen", JSON.stringify([...new Set([...seen, ...A.map(key)])].slice(-3000))); } catch (_) {}
@@ -5873,6 +5910,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 138, who: ["admin", "center"], t: "💰 물류비 이상 — [외 N건 · 전체 목록 보기]: 종류별 칩(건수 · 영향 금액) · 찾기(매장 · 상차지 · #번호 · 기사) · 금액순/날짜순 · 건마다 열기 · 더한물류에 질문 · 대상 건 보기 / 감지 추가: 운임표보다 비쌈 · 작은 차(2.5톤↑) 적재율 낮음 · 매장 PLT당 물류비 높음 · 금액 미입력 7일 넘음" },
   { b: 137, who: ["admin", "center"], t: "💰 물류비 이상에 '소량 잦은 운행' 추가 — 같은 구간에 작은 차로 1~2PLT씩 자주 보내 PLT당 물류비가 전체의 2배 넘는 곳(예: 경산2 → 김해점 1톤 26회 · PLT당 14만원) · 절감 솔루션 '소량 모아 보내기'" },
   { b: 136, who: ["center"], t: "출고 PLT 등록 — 10일 동안 쓰지 않은 [+ 번호 없는 PLT] · [+ 데드우드] · [모두 지우기] 버튼 정리(본사 결정)" },
   { b: 135, who: ["store", "center", "vendor", "admin"], t: "전체 점검 — 휴대폰이 잠들었다 깨면 실시간 연결을 다시 맺음(매장 화면 '연결 끊김'이 오래 보이던 것) · 알림 켜기 시간 제한이 끝난 뒤 가짜 오류를 남기던 것 · 안 쓰는 코드 정리 · 서버: 본사 PIN 목록 오류 · 기능 사용 감시 권한 · 본사 화면 조회 속도(권한 검사 한 번만)" },
