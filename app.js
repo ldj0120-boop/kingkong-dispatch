@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "135";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "136";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5859,6 +5859,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 136, who: ["center"], t: "출고 PLT 등록 — 10일 동안 쓰지 않은 [+ 번호 없는 PLT] · [+ 데드우드] · [모두 지우기] 버튼 정리(본사 결정)" },
   { b: 135, who: ["store", "center", "vendor", "admin"], t: "전체 점검 — 휴대폰이 잠들었다 깨면 실시간 연결을 다시 맺음(매장 화면 '연결 끊김'이 오래 보이던 것) · 알림 켜기 시간 제한이 끝난 뒤 가짜 오류를 남기던 것 · 안 쓰는 코드 정리 · 서버: 본사 PIN 목록 오류 · 기능 사용 감시 권한 · 본사 화면 조회 속도(권한 검사 한 번만)" },
   { b: 133, who: ["admin"], t: "개선 요청 [✓완료] · 상태 '완료'가 답변 칸이 비어 있으면 저장되지 않던 것 고침 — 비어 있으면 새 답글 없이 상태만 완료" },
   { b: 132, who: ["store", "center", "vendor"], t: "알림 켜기가 '서버 알림 확인 중…'에서 멈추던 것 — 단계마다 시간 제한(멈추면 어느 단계인지 + 삼성 인터넷 알림 허용 방법 안내) · 미리보기 채우기 서버 함수 다시 적용(경안점 #29)" },
@@ -6478,8 +6479,7 @@ async function openPltOut() {
       : `<div class="po-acts"><button type="button" class="po-big primary" id="po-scan">${ICO.scan}<b>바코드 스캔</b><small>PC 카메라 · 스캐너</small></button>
         <label class="po-big" for="po-file">${ICO.img}<b>사진 올리기</b><small>여러 장 한 번에 · 이 창에 끌어다 놓아도 됨</small></label><input type="file" id="po-file" accept="image/*" multiple hidden></div>`}
       <div class="po-hand"><input id="po-in" placeholder="직접 입력 — 예) 133-XLA641-170-15 · XLA1-35-228" autocapitalize="characters" autocomplete="off" spellcheck="false"><button type="button" class="btn" id="po-add">추가</button></div>
-      <div class="row" style="gap:8px"><button type="button" class="po-noid" id="po-noid" style="flex:1">+ 번호 없는 PLT <small>FC · 가전사입 · 코렐 · 합적</small></button><button type="button" class="po-noid po-dw" id="po-dw">+ 데드우드</button></div>
-      ${PO.draft.length ? `<div class="po-sum"><b>${PO.draft.filter(r => !r.hap).length} PLT</b>${PO.draft.some(r => r.hap) ? ` <span class="muted">+ 합적 ${PO.draft.filter(r => r.hap).length}</span>` : ""}${bad ? ` · <span class="bad">확인 필요 ${bad}</span>` : ""}${dup ? ` · <span class="bad">중복 ${dup}</span>` : ""}<span class="sp"></span><button type="button" class="btn sm ghost" id="po-clear">모두 지우기</button></div>
+      ${PO.draft.length ? `<div class="po-sum"><b>${PO.draft.filter(r => !r.hap).length} PLT</b>${PO.draft.some(r => r.hap) ? ` <span class="muted">+ 합적 ${PO.draft.filter(r => r.hap).length}</span>` : ""}${bad ? ` · <span class="bad">확인 필요 ${bad}</span>` : ""}${dup ? ` · <span class="bad">중복 ${dup}</span>` : ""}<span class="sp"></span></div>
         <ol class="po-list">${PO.draft.map((r, i) => { const v = r.item ? { ok: true } : normPlt(r.plt_no); const no = pNums(PO.draft)[i]; return `<li class="po-row${v.ok ? "" : " warn"}${r.dup ? " dup" : ""}${r.hap ? " hap" : ""}" data-pk="${r.k}">
           <span class="po-n">${no || "+"}</span>${r.photo ? `<img src="${r.photo}" alt="" class="po-th" data-pph="${r.k}">` : `<span class="po-th none">${ICO.pen}</span>`}
           <span class="po-mid">${r.item ? `<button type="button" class="po-item" data-pitem="${r.k}"><b>번호 없음 · ${esc(r.item)}</b></button>
@@ -6519,11 +6519,8 @@ async function openPltOut() {
     $$("[data-pcate]", el).forEach(b => b.onclick = () => { const S = new Set(String(PO.cate || "").split("·").filter(Boolean)); S.has(b.dataset.pcate) ? S.delete(b.dataset.pcate) : S.add(b.dataset.pcate); PO.cate = RCV_CATES.filter(x => S.has(x)).join("·"); poKeep(); drawAdd(); });   // b109: 카테고리 여러 개 고르기(개선 요청 #22)
     { const qv = $("#pq-v", el), setQ = v => { PO.qty = Math.max(0, v | 0); poKeep(); drawAdd(); };
       $("#pq-m", el).onclick = () => setQ((+qv.value || 0) - 1); $("#pq-p", el).onclick = () => setQ((+qv.value || 0) + 1); qv.onchange = () => setQ(+qv.value || 0); }
-    $("#po-dw", el).onclick = () => addNos([{ no: "데드우드", how: "hand", note: "데드우드(전산추적불가)" }]);   // b77: 데드우드는 한 번에(개선 요청 #14)
-    $("#po-noid", el).onclick = () => pickItem(null, x => { PO.draft.push({ k: Math.random().toString(36).slice(2, 9), plt_no: "", how: "hand", photo: null, item: x.item, hap: x.hap }); poKeep(); drawAdd(); });
     $$("[data-pitem]", el).forEach(b => b.onclick = () => { const r = PO.draft.find(x => x.k === b.dataset.pitem); pickItem(r, x => { r.item = x.item; r.hap = x.hap; poKeep(); drawAdd(); }); });
     $$("[data-pconv]", el).forEach(b => b.onclick = () => { const r = PO.draft.find(x => x.k === b.dataset.pconv); pickItem(null, x => { r.item = x.item; r.hap = x.hap; r.plt_no = ""; poKeep(); drawAdd(); }); });
-    const cl = $("#po-clear", el); if (cl) cl.onclick = () => { const keep = PO.draft; PO.draft = []; poKeep(); drawAdd(); actionToast(`${keep.length}줄 지웠습니다`, "되돌리기", () => { PO.draft = keep; poKeep(); drawAdd(); }); };
     $("#po-save", el).onclick = async () => {
       if (!PO.store) { toast("하차지(매장)를 넣어 주세요"); $("#po-store", el).focus(); return; }
       // b77: 번호를 못 읽은 줄도 저장(개선 요청 #15) — '번호 미확인'(카테고리 · 사진 그대로). PLT 수가 더 많으면 모자란 만큼 채움
