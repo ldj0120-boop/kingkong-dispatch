@@ -1026,11 +1026,14 @@ details.m-day[open]>summary{margin-bottom:2px}
 .al-it.k-nofare,.al-it.k-store,.al-it.k-small,.al-it.k-trend{border-left-color:#f08c00}
 .al-h{display:flex;gap:6px;align-items:center;margin-bottom:4px}
 .al-imp{color:#c92a2a}
+
+/* b139 간편화 — 10일 넘게 아무도 안 쓴 버튼 숨김(코드는 남겨 두어 필요하면 이 줄만 지우면 다시 보임) */
+.quick2:has(#v-paste),#v-xdn,label:has(#v-xup),#v-myreg,#v-stmt,#d-paste,#d-xdn,label:has(#d-xup),#d-stmt,#g-xdn,label:has(#g-xup),#a-csv,#wk-cp,details.dash-more{display:none!important}
 </style>
 <script src="config.js?b=33"></script>
 </head>
 <body>
 <div id="app"></div>
-<script src="app.js?b=138"></script>
+<script src="app.js?b=139"></script>
 </body>
 </html>
