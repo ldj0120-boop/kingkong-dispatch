@@ -4888,3 +4888,19 @@ do $do$ declare d text; begin
 --                          and o2.dest is not distinct from x.dest order by (o2.rn = x.rn) desc limit 1) os on true
 --   기존 비고에서 '(없음)' 들어간 하차지 변경 문구 40줄 지움
 -- ===================================================================
+
+-- ===================================================================
+-- b135 (2026-12-07) — 전체 점검 · 라이브 적용함
+-- ===================================================================
+-- staff.pin_enc 는 text('\x..' 16진) → kk_pins_list 가 'kk_pin_dec(text) 없음' 오류(본사 설정 › PIN 목록)
+create or replace function kk_pin_dec(t text) returns text language sql security definer set search_path = public, extensions as $f$
+  select case when t is null or t = '' then null when t ~ '^\\x[0-9a-fA-F]+$' then kk_pin_dec(decode(substr(t, 3), 'hex')) else null end $f$;
+revoke all on function kk_pin_dec(text) from public, anon, authenticated;
+-- 기능 사용 감시(본사 접속 현황) — 정책은 있는데 select 권한이 없어 permission denied
+grant select on public.feature_usage to authenticated;
+-- RLS 정책 is_staff() → (select is_staff()) : 줄마다 다시 검사하던 것을 쿼리당 한 번(본사 화면 조회 속도 · statement timeout)
+do $do$ declare p record; begin
+  for p in select tablename, policyname, cmd, with_check from pg_policies where schemaname = 'public' and qual = 'is_staff()' loop
+    if p.cmd in ('SELECT', 'DELETE') or p.with_check is null then execute format('alter policy %I on public.%I using ((select is_staff()))', p.policyname, p.tablename);
+    else execute format('alter policy %I on public.%I using ((select is_staff())) with check ((select is_staff()))', p.policyname, p.tablename); end if;
+  end loop; end $do$;

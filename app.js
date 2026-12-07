@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "133";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "135";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -253,9 +253,15 @@ const Live = {
     window.addEventListener("offline", () => this.set("offline"));
     window.addEventListener("online", () => { this.set(LIVE ? "connecting" : "local"); this.fire(true); });
     if (!LIVE) return;
-    try { const c = await liveClient(); this.ch = c.channel("kk-dispatch").on("broadcast", { event: "changed" }, () => this.fire(false))
-      .subscribe(st => this.set(st === "SUBSCRIBED" ? "ok" : ["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(st) ? "err" : "connecting")); } catch (_) { this.set("err"); }
+    await this.join();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && this.state !== "ok" && navigator.onLine) this.join(); });   /* b135: 휴대폰이 잠들었다 깨면 실시간 다시 연결(매장 화면 '연결 끊김'이 계속 보이던 것) */
     setInterval(() => { if (document.visibilityState === "visible") this.fire(true); }, 90000);
+  },
+  async join() {
+    try { const c = await liveClient(); if (this.ch) { try { await c.removeChannel(this.ch); } catch (_) {} } this.set("connecting");
+      this.ch = c.channel("kk-dispatch").on("broadcast", { event: "changed" }, () => this.fire(false))
+        .subscribe(st => { this.set(st === "SUBSCRIBED" ? "ok" : ["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(st) ? "err" : "connecting");
+          if (st !== "SUBSCRIBED" && st !== "CLOSED" && !this.rt) this.rt = setTimeout(() => { this.rt = null; if (this.state !== "ok" && document.visibilityState === "visible") this.join(); }, 30e3); }); } catch (_) { this.set("err"); }
   },
   set(st) { this.state = st; paintSync(); },
   mark(ok = true) { if (ok) { this.last = new Date(); if (this.state === "offline" && navigator.onLine) this.state = LIVE ? "connecting" : "local"; } else if (!navigator.onLine) this.state = "offline"; else if (LIVE) this.state = "err"; paintSync(); },
@@ -2371,13 +2377,7 @@ function reqTime(s) {
 }
 // 특이사항: 하차 조건 · 대기 · 연락처 같은 줄을 메모로
 const NOTE_RE = /(지게차|수작업|수하역|까대기|하차\s*도크|도크|대기|행사|파손|주의|회수|반품|공\s*(?:파렛|PLT|plt)|리프트|엘리베이터|주차|출입|진입|높이|연락|전화|사이즈|무진동|랩핑|박스|입고\s*시간|오전\s*중|오후\s*중|당일|긴급|급히|꼭)/;
-function specialNotes(lines, used) {
-  const out = [];
-  lines.forEach(l => { const x = l.trim(); if (!x || used.includes(x) || CHATTER.test(x)) return;
-    const ph = x.match(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/);
-    if (NOTE_RE.test(x) || ph) out.push(x.replace(/\s+/g, " ").slice(0, 60)); });
-  return [...new Set(out)];
-}
+
 // 문장형: "내일 진천에서 이천점으로 12파렛 보내주세요" · "이천점으로 진천센터에서 6plt"
 function looseRoute(line, places) {
   const a = line.match(/([가-힣A-Za-z0-9.]+?)\s*에서\s*(?:\S+\s+)?([가-힣A-Za-z0-9.]+?)\s*(?:으로|로|까지)(?![가-힣])/);
@@ -2674,19 +2674,7 @@ function parseSheetRequests(text, places) {
   raw.missed = missed; return raw;
 }
 // 같은 날 · 시간대 · FC → 도착지는 차 한 대(업체 카톡도 '그룹넘버 101903,101938' 처럼 묶어서 옴)
-function mergeSheetRows(rows) {
-  const m = new Map();
-  for (const r of rows) {
-    const k = [r.run_date, r.time_slot, r.from_place, r.to_place].join("|");
-    if (!m.has(k)) { m.set(k, { ...r, _n: 1 }); continue; }
-    const x = m.get(k); x._n++;
-    x.plt_qty = +(x.plt_qty || 0) + +(r.plt_qty || 0);
-    const join = (a, b) => [...new Set([a, b].join(",").split(/\s*,\s*/).filter(Boolean))].join(",");
-    x.group_no = join(x.group_no, r.group_no); x.ref_code = join(x.ref_code, r.ref_code); x.category = join(x.category, r.category);
-    x.cargo_note = [...new Set([x.cargo_note, r.cargo_note].filter(Boolean))].join(" / "); x.src += " + " + r.src;
-  }
-  return [...m.values()];
-}
+
 
 // 3) 업체 → 킹콩 카톡(태성 양식 두 가지 + 취소 · 회차 · 변경 알림)
 //   A) 경기 용인 -> 충남 아산 / [차주정보] 양현욱 / 01031045565 / [차량정보] 초장축냉동탑 / 1톤 / 경기94자5739 / 시그니처용인점 아산점 냉장 입니다 / 그룹넘버 101903,101938
@@ -3841,45 +3829,7 @@ function storeOutDetail(d) {
   const rv = $("#drcv", el); if (rv) rv.onclick = async () => { rv.disabled = true; try { await Store.receive(d.id, ($("#rcv-n", el)?.value || "").trim()); toast("입고 완료로 표시했습니다 — 센터 · 본사 · 더한물류에 알림"); close(); ST.focus = null; storeLoad(); } catch (e) { toast(e.message); rv.disabled = false; } };
 }
 // 빠른 요청 — 날짜 · 시간 · PLT 세 번 누르면 끝. pre 가 있으면 '최근 요청 복사'(날짜는 내일로)
-function storeQuick(pre) {
-  let staff = ""; try { staff = localStorage.getItem("kk_store_staff") || ""; } catch (_) {}
-  const t = today(); let date = pre && pre.run_date > t ? pre.run_date : addDays(t, 1), slot = pre?.time_slot || "", plt = pre?.plt_qty || 6, note = pre?.cargo_note || "";
-  if (date < t) date = addDays(t, 1);
-  const el = document.createElement("div"); el.className = "sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "빠른 요청");
-  const draw = () => {
-    el.innerHTML = `<header><button class="btn ghost" id="qx" aria-label="닫기">←</button><h3>${pre ? "최근 요청 복사" : "빠른 요청"}</h3></header>
-    <div class="body big">
-      <div class="req-box"><b>${esc(PILOT_FROM)} → ${esc(Store.name)}</b> · 상온 출고</div>
-      <section><p class="sec-t">1. 언제</p><div class="chips seg" id="q-day">${[[t, "오늘"], [addDays(t, 1), "내일"], [addDays(t, 2), "모레"]].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${date === v}">${l} ${dLabel(v)}</button>`).join("")}</div>
-        <div class="field" style="margin-top:8px"><label for="q-date">다른 날짜</label><input type="date" id="q-date" min="${t}" value="${date}"></div></section>
-      <section><p class="sec-t">2. 입고 시간</p><div class="chips seg" id="q-slot">${["", "오전", "오후", "13시 이후", "야간"].map(v => `<button type="button" data-v="${esc(v)}" aria-pressed="${slot === v}">${v || "시간 무관"}</button>`).join("")}</div>
-        <div class="field" style="margin-top:8px"><label for="q-time">시간 직접 (예: 10:30)</label><input type="time" id="q-time" value="${/^\d{1,2}:\d{2}$/.test(slot) ? slot.padStart(5, "0") : ""}"></div></section>
-      <section><p class="sec-t">3. 파레트(PLT)</p><div class="stepper"><button type="button" id="q-m" aria-label="1 줄이기">−</button><input id="q-plt" type="number" inputmode="decimal" min="0.5" step="0.5" value="${plt}" aria-label="PLT 수량"><button type="button" id="q-p" aria-label="1 늘리기">+</button></div>
-        <div class="chips" style="margin-top:8px">${[2, 4, 6, 12, 18, 24].map(n => `<button type="button" data-plt="${n}">${n}</button>`).join("")}</div></section>
-      <div class="field"><label for="q-note">특이사항 (선택)</label><input id="q-note" value="${esc(note)}" placeholder="예) 하차 도크 2번 · 행사 물량 · 지게차 없음"></div>
-      <div class="field"><label for="q-who">요청자</label><input id="q-who" value="${esc(staff)}" placeholder="이름"></div>
-    </div>
-    <footer><button class="btn" id="qx2">닫기</button><button class="btn primary" id="qgo">요청 보내기</button></footer>`;
-    const close = () => el.remove(); $("#qx", el).onclick = close; $("#qx2", el).onclick = close;
-    $$("#q-day button", el).forEach(b => b.onclick = () => { keep(); date = b.dataset.v; draw(); });
-    $("#q-date", el).onchange = e => { keep(); date = e.target.value; draw(); };
-    $$("#q-slot button", el).forEach(b => b.onclick = () => { keep(); slot = b.dataset.v; draw(); });
-    $("#q-time", el).onchange = e => { keep(); slot = e.target.value; draw(); };
-    const pi = $("#q-plt", el);
-    $("#q-m", el).onclick = () => pi.value = Math.max(0.5, (+pi.value || 0) - 1);
-    $("#q-p", el).onclick = () => pi.value = (+pi.value || 0) + 1;
-    $$("[data-plt]", el).forEach(b => b.onclick = () => pi.value = b.dataset.plt);
-    $("#qgo", el).onclick = async () => {
-      keep(); const who = $("#q-who", el).value.trim(); try { localStorage.setItem("kk_store_staff", who); } catch (_) {}
-      const btn = $("#qgo", el); btn.disabled = true;
-      try { await Store.request({ run_date: date, time_slot: slot, plt_qty: +plt, temp: "상온", cargo_note: note.trim(), from_place: PILOT_FROM, requested_by: who ? `${Store.name} ${who}` : "" });
-        close(); toast(`${dLabel(date)} ${plt}PLT 요청을 보냈습니다 — 더한물류 · 본사에 바로 보입니다`); ST.tab = "open"; storeLoad(); }
-      catch (e) { btn.disabled = false; toast(e.message); }
-    };
-  };
-  const keep = () => { const v = $("#q-plt", el)?.value; if (v != null) plt = +v || plt; const n = $("#q-note", el); if (n) note = n.value; const w = $("#q-who", el); if (w) staff = w.value; };
-  document.body.appendChild(el); draw();
-}
+
 function storeDetail(d) {
   const el = document.createElement("div"); el.className = "sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "배송 요청 보기");
   el.innerHTML = `<header><button class="btn ghost" id="dx" aria-label="닫기">←</button><h3>배송 요청 #${d.id}</h3>${stTag(d.status).replace(esc(STATUS[d.status] || ""), esc(STORE_STATUS[d.status] || ""))}</header>
@@ -4268,7 +4218,7 @@ const Push = {
     if (!Push.supported()) throw new Error("이 브라우저는 알림을 지원하지 않습니다 — 크롬 · 삼성 인터넷(안드로이드), 사파리 홈 화면 앱(아이폰)으로 열어 주세요");
     /* b132: 단계마다 시간 제한 — 삼성 인터넷 설치 앱 등에서 등록이 멈추면 '확인 중…'에 그대로 서 있던 것(경안점 #29) */
     const SAM = /SamsungBrowser/.test(navigator.userAgent), fix = SAM ? "휴대폰 설정 › 애플리케이션 › 삼성 인터넷(또는 킹콩 앱) › 알림 › 허용 + 삼성 인터넷 › 설정 › 사이트 및 다운로드 › 알림에서 이 사이트 허용 후 다시 눌러 주세요. 그래도 안 되면 크롬으로 열어 '홈 화면에 추가'로 설치해 주세요" : "브라우저 설정 › 사이트 › 알림에서 허용한 뒤 다시 눌러 주세요";
-    const tmo = (p, ms, step) => Promise.race([p, new Promise((_, no) => setTimeout(() => { const e = new Error(`알림 등록이 멈췄습니다(${step}) — ${fix}`); reportErr("push-" + step, e); no(e); }, ms))]);
+    const tmo = (p, ms, step) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => { const e = new Error(`알림 등록이 멈췄습니다(${step}) — ${fix}`); reportErr("push-" + step, e); no(e); }, ms); })]).finally(() => clearTimeout(t)); };   /* b135: 끝난 단계의 타이머가 나중에 가짜 오류를 남기던 것 */
     const perm = await tmo(Notification.requestPermission(), 60e3, "권한"); if (perm !== "granted") throw new Error("알림이 차단되어 있습니다 — " + fix);
     const reg = await tmo((async () => { const r = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready; return r; })(), 15e3, "서비스워커");
     if (LIVE) {
@@ -5726,7 +5676,7 @@ function costBase(H) {
   const b = {}; Object.entries(gl).forEach(([k, a]) => { if (a.length >= 3) b[k] = median(a); });
   return { billed: m, base: b };
 }
-const ago7 = () => addDays(today(), -7);
+
 // ---------- 이상 알림 ----------
 function costAnomalies(R, H) {
   const B = costBase(H), out = [], F = fareRows(R);
@@ -5909,6 +5859,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 135, who: ["store", "center", "vendor", "admin"], t: "전체 점검 — 휴대폰이 잠들었다 깨면 실시간 연결을 다시 맺음(매장 화면 '연결 끊김'이 오래 보이던 것) · 알림 켜기 시간 제한이 끝난 뒤 가짜 오류를 남기던 것 · 안 쓰는 코드 정리 · 서버: 본사 PIN 목록 오류 · 기능 사용 감시 권한 · 본사 화면 조회 속도(권한 검사 한 번만)" },
   { b: 133, who: ["admin"], t: "개선 요청 [✓완료] · 상태 '완료'가 답변 칸이 비어 있으면 저장되지 않던 것 고침 — 비어 있으면 새 답글 없이 상태만 완료" },
   { b: 132, who: ["store", "center", "vendor"], t: "알림 켜기가 '서버 알림 확인 중…'에서 멈추던 것 — 단계마다 시간 제한(멈추면 어느 단계인지 + 삼성 인터넷 알림 허용 방법 안내) · 미리보기 채우기 서버 함수 다시 적용(경안점 #29)" },
   { b: 131, who: ["store", "center", "admin"], t: "속도 개선 — 앱을 열 때마다 받던 입고사진 미리보기 묶음(약 8MB)을 '미리보기 없는 사진 목록'만으로 · 저장 신호가 몰릴 때 화면을 한 번만 다시 불러옴 · 사진 안 온 매장 확인은 2분에 한 번 · 서버: 입고사진 보낼 때와 사진 모아보기에서 전체 사진을 다시 읽던 것 제거" },
@@ -6631,7 +6582,7 @@ function editPltRow(r, after) {
     try { await PltApi.save([{ id: r.id, out_date: $("#pe-d", w).value, store: $("#pe-st", w).value.trim(), seq: r.seq, plt_no: n.no, cate: $("#pe-ca", w).value.trim(), remark: re, how: "hand" }]); close(); toast("고쳤습니다"); after(); } catch (e) { toast(e.message); } };
   $("#pe-del", w).onclick = async () => { if (!confirm(`${r.plt_no || r.remark || "이 줄"} 을(를) 목록에서 지울까요?`)) return; try { await PltApi.del([r.id]); close(); after(); actionToast(`${r.plt_no || r.remark || "줄"} 지웠습니다`, "되돌리기", async () => { await PltApi.save([{ out_date: String(r.out_date).slice(0, 10), store: r.store, seq: r.seq, plt_no: r.plt_no, cate: r.cate, remark: r.remark, how: r.how }]); after(); }); } catch (e) { toast(e.message); } };
 }
-function showPhoto(src) { const w = document.createElement("div"); w.className = "po-mbg po-ph"; w.innerHTML = `<img src="${src}" alt="PLT 사진"><button class="btn" type="button">닫기</button>`; document.body.appendChild(w); w.onclick = () => w.remove(); }
+
 function toastProgress(msg) { const t = document.createElement("div"); t.className = "toast po-prog"; t.textContent = msg; document.body.appendChild(t); return m => { if (m == null) t.remove(); else t.textContent = m; }; }
 // 실시간 스캔 — 카메라를 라벨에 대면 PLT 번호를 읽어 바로 목록에
 // b66: 바코드는 비추기만 하면 자동 · 바코드가 안 되는 라벨은 [찍어서 읽기] — 네모 안(라벨 전체)만 잘라서 글자까지 읽음
@@ -7731,13 +7682,7 @@ async function openStoreNotify(pre = []) {
       if (plain.length) n += await Center.notifyStores(plain, title, body); toast(`${n}곳에 알림을 보냈습니다 — 매장 '센터 알림'과 휴대폰 알림`); close(); } catch (e) { toast(e.message); b.disabled = false; } };
 }
 
-const NOTICE_DRAFT = n => `매장 여러분, 입고 PLT 사진을 앱으로 잘 보내 주셔서 감사합니다.
-앞으로도 물건이 들어오면 첫 화면 [입고사진 공유]로 PLT 전체 사진과 라벨 사진을 꼭 보내 주세요.
 
-앱을 쓰다가 불편한 점 · 바라는 점은 ☰ 더보기 › [개선 요청]에 적고, 화면 캡처나 사진을 함께 붙여 보내 주세요. 사진이 있으면 훨씬 빠르게 고칠 수 있습니다.
-
-앱 기능은 앞으로도 계속 늘려 갈 예정입니다. 새 기능이 생기면 앱 화면과 공지로 알려 드리겠습니다.
-— ${n}`;
 // b95: 공급전략사이트(승현대리 · 매장 PLT 해체 · 재고 입력) 바로가기 — 매장명으로 그 매장 화면을 바로 엶. 아이디 · 비밀번호는 휴대폰 브라우저의 '비밀번호 저장'으로 기억(우리 앱에는 저장 안 함)
 const SH_BASE = "https://seunghyun.vercel.app/#/store";
 const SH_STORES = ["신광주점", "신광주점패션관", "기흥점", "동탄점", "김포점", "김해점", "남양주점", "대소점", "수원점", "시그니처용인점", "시그니처이천점", "시그니처인천점", "아산점", "안중점", "양주점", "원주점", "제주점", "천안점", "청주점", "충주점", "평택점", "경안점", "서귀포점", "동김해점"];
