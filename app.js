@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "139";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "140";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -3727,6 +3727,10 @@ function openPastNotices() {
     <footer><button class="btn" id="npx2">닫기</button></footer>`;
   document.body.appendChild(el); const close = () => el.remove(); $("#npx", el).onclick = close; $("#npx2", el).onclick = close;
 }
+document.addEventListener("click", e => {   /* b140: 공지 본문이나 '눌러서 전체 보기'를 누르면 펼침 — 공지가 나중에 그려져도 동작 */
+  const t = e.target.closest && e.target.closest("[data-ntcb], .ntc-more"); if (!t) return;
+  const b = t.matches("[data-ntcb]") ? t : t.previousElementSibling; if (!b || !b.matches("[data-ntcb]")) return;
+  b.classList.remove("clamp"); b.classList.add("open"); const m = b.nextElementSibling; if (m && m.classList.contains("ntc-more")) m.remove(); });
 function storeNoticeHtml() {
   const U = NOTI.L.filter(m => !m.ack_at); if (!U.length) return ""; const by = {}; U.forEach(m => (by[ntcFrom(m)] ||= []).push(m));   // b110: [확인했습니다]를 누른 공지는 첫 화면에서 사라짐(다시 보기는 '센터 알림')
   const order = Object.keys(by).sort((a, b) => (a === PILOT_FROM ? -1 : b === PILOT_FROM ? 1 : a.localeCompare(b)));
@@ -3770,7 +3774,7 @@ function storeRender() {
   const fxx = $("#focus-x"); if (fxx) fxx.onclick = () => { ST.focus = null; storeRender(); };
   bindBell($("#s-bell"), "store", Store.name, Store.pin);
   $("#s-man").onclick = () => openManuals("store");
-  $$("[data-ntcb]").forEach(x => x.onclick = () => { x.classList.remove("clamp"); x.classList.add("open"); x.nextElementSibling?.classList.contains("ntc-more") && x.nextElementSibling.remove(); });
+  /* b140: 공지 펼치기는 아래 문서 전체 클릭으로 처리('눌러서 전체 보기' 글자를 눌러도 펼쳐짐) */
   $$("[data-ntc]").forEach(b => b.onclick = async () => { b.disabled = true; try { await StoreMsg.ack(+b.dataset.ntc); const m = NOTI.L.find(x => x.id === +b.dataset.ntc); if (m) m.ack_at = new Date().toISOString(); NOTI.sig = NOTI.L.map(x => x.id + (x.ack_at ? "a" : "")).join(","); toast("확인했습니다 — 센터에 '확인'으로 보입니다(다시 보기: 오른쪽 위 📢 지난 공지)"); storeRender(); } catch (e) { toast(e.message); b.disabled = false; } });
   $("#s-ct").onclick = () => openMyContact(ST.info, p => { ST.info = { ...ST.info, contact_name: p.name, contact_phone: p.phone, contact_note: p.note }; storeRender(); });
   if (ST.info && !String(ST.info.contact_phone || "").trim() && !document.querySelector(".sheet")) {   // b79 연락처 없으면 하루 한 번 자동으로 입력 창
@@ -5909,6 +5913,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 140, who: ["store"], t: "센터 공지 '눌러서 전체 보기'를 눌러도 안 펼쳐지던 것 고침(글자 · 본문 어디를 눌러도 펼쳐짐)" },
   { b: 139, who: ["admin", "center", "vendor"], t: "간편화 — 본사 접속 현황의 🐶 기능 사용 감시 삭제(수집도 끔) · 안 쓰는 버튼 숨김: 더한물류 카톡 일괄 등록 · 한 번에 입력 · 엑셀 양식/올리기 · 운행내역서 올리기 · 내가 등록한 요청 정리, 센터 휴대폰 화면 엑셀 양식/요청 올리기, 본사 수정 기록 CSV · 주간 요약 복사 · 대시보드 '현황 · 통계 · 물류비 그래프'(💰 물류비 탭에 같은 내용)" },
   { b: 138, who: ["admin", "center"], t: "💰 물류비 이상 — [외 N건 · 전체 목록 보기]: 종류별 칩(건수 · 영향 금액) · 찾기(매장 · 상차지 · #번호 · 기사) · 금액순/날짜순 · 건마다 열기 · 더한물류에 질문 · 대상 건 보기 / 감지 추가: 운임표보다 비쌈 · 작은 차(2.5톤↑) 적재율 낮음 · 매장 PLT당 물류비 높음 · 금액 미입력 7일 넘음" },
   { b: 137, who: ["admin", "center"], t: "💰 물류비 이상에 '소량 잦은 운행' 추가 — 같은 구간에 작은 차로 1~2PLT씩 자주 보내 PLT당 물류비가 전체의 2배 넘는 곳(예: 경산2 → 김해점 1톤 26회 · PLT당 14만원) · 절감 솔루션 '소량 모아 보내기'" },
