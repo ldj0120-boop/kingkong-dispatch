@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "140";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "141";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5913,6 +5913,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 141, who: ["center"], t: "매장에 알림: 받는 매장 찾기 칸에 한글 칠 때 'ㅅㅜㅇㅜㅓㄴ'처럼 자모가 풀리던 것 고침" },
   { b: 140, who: ["store"], t: "센터 공지 '눌러서 전체 보기'를 눌러도 안 펼쳐지던 것 고침(글자 · 본문 어디를 눌러도 펼쳐짐)" },
   { b: 139, who: ["admin", "center", "vendor"], t: "간편화 — 본사 접속 현황의 🐶 기능 사용 감시 삭제(수집도 끔) · 안 쓰는 버튼 숨김: 더한물류 카톡 일괄 등록 · 한 번에 입력 · 엑셀 양식/올리기 · 운행내역서 올리기 · 내가 등록한 요청 정리, 센터 휴대폰 화면 엑셀 양식/요청 올리기, 본사 수정 기록 CSV · 주간 요약 복사 · 대시보드 '현황 · 통계 · 물류비 그래프'(💰 물류비 탭에 같은 내용)" },
   { b: 138, who: ["admin", "center"], t: "💰 물류비 이상 — [외 N건 · 전체 목록 보기]: 종류별 칩(건수 · 영향 금액) · 찾기(매장 · 상차지 · #번호 · 기사) · 금액순/날짜순 · 건마다 열기 · 더한물류에 질문 · 대상 건 보기 / 감지 추가: 운임표보다 비쌈 · 작은 차(2.5톤↑) 적재율 낮음 · 매장 PLT당 물류비 높음 · 금액 미입력 7일 넘음" },
@@ -7669,7 +7670,7 @@ async function openStoreNotify(pre = []) {
     $$("[data-sn]", el).forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.sn) : sel.delete(c.dataset.sn); $("#sn-go", el).textContent = `${sel.size}곳에 알림 보내기`; });
     $("#sn-all", el).onclick = () => { if (sel.size === stores.length) sel.clear(); else stores.forEach(n => sel.add(n)); draw(); };
     const nc = $("#sn-noct", el); if (nc) nc.onclick = () => { sel.clear(); noCt.forEach(n => sel.add(n)); tpl = Math.max(0, NOTI_TPL.findIndex(x => /연락처/.test(x[0]))); draw(); $("#sn-t", el).value = NOTI_TPL[tpl][1]; toast(`연락처 미등록 ${noCt.length}곳을 골랐습니다 — '연락처 등록' 알림`); };
-    $("#sn-q", el).oninput = e => { draw.q = e.target.value.trim(); const v = $("#sn-t", el).value; draw(); $("#sn-t", el).value = v; const q = $("#sn-q", el); q.focus(); q.setSelectionRange(q.value.length, q.value.length); };
+    $("#sn-q", el).oninput = e => { draw.q = e.target.value.trim(); $$(".sn-list [data-sn]", el).forEach(c => { c.closest("label").hidden = !!draw.q && !c.dataset.sn.includes(draw.q); }); };
   };
   draw();
   $("#sn-go", el).onclick = async () => { const body = $("#sn-t", el).value.trim(); if (!sel.size) return toast("받을 매장을 골라 주세요"); if (!body) return toast("보낼 내용을 적어 주세요");
