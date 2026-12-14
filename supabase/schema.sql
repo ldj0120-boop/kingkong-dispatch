@@ -4914,3 +4914,32 @@ do $do$ declare p record; begin
 --    ② 새 줄: 본사배차내역의 진천 · 기흥 · 콜드체인센터 출발 줄은 type center 로
 --      values (coalesce(x->>'type','coupang'), st, ...
 --   →  values (case when p_source = '본사배차내역' and x->>'from_place' in ('진천센터', '기흥센터', '콜드체인센터') then 'center' else coalesce(x->>'type','coupang') end, st, ...
+
+-- b145 (live 적용됨): 매장 첫 화면 '📦 진천센터 출고' — 센터 출고내역서(center_ship_files.summary) 기준 최근 3일 + 출고 PLT 번호(plt_out)
+create or replace function store_ship_data(s text, t date) returns jsonb
+language sql stable security definer set search_path = public, extensions as $fn$
+  select coalesce((
+    with f as (select distinct on (c.center, c.kind, d.d) c.id, c.center, d.d
+                 from center_ship_files c cross join lateral unnest(c.days) d(d)
+                where c.kind = 'center' and d.d >= (t - 2)::text and d.d <= t::text
+                order by c.center, c.kind, d.d, c.uploaded_at desc),
+         r as (select f.center, f.d, x->>4 cat, (x->>5)::numeric q
+                 from f join center_ship_files c on c.id = f.id cross join lateral jsonb_array_elements(c.summary->'rows') x
+                where x->>0 = f.d and x->>1 = s and x->>2 = '센터'),
+         g as (select center, d, sum(q) tot, jsonb_object_agg(cat, q) cats from (select center, d, cat, sum(q) q from r group by 1,2,3) z group by 1,2)
+    select jsonb_agg(jsonb_build_object('date', g.d, 'center', g.center, 'total', g.tot, 'cats', g.cats,
+             'plts', (select coalesce(jsonb_agg(jsonb_build_object('no', o.plt_no, 'cate', o.cate) order by o.cate, o.plt_no), '[]') from plt_out o
+                       where o.deleted_at is null and o.center = g.center and o.out_date = g.d::date and (o.store = s or o.store like s || '/%' or o.store like '%/' || s)))
+             order by g.d desc, g.center)
+      from g), '[]')
+$fn$;
+revoke all on function store_ship_data(text,date) from public, anon, authenticated;
+create or replace function store_ship_recent(p_store text, p_pin text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $fn$
+declare s text := store_check(p_store, p_pin);
+begin
+  return store_ship_data(s, (now() at time zone 'Asia/Seoul')::date);
+end $fn$;
+revoke all on function store_ship_recent(text,text) from public;
+grant execute on function store_ship_recent(text,text) to anon, authenticated;
+notify pgrst, 'reload schema';

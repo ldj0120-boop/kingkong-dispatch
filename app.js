@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "144";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "145";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -635,6 +635,7 @@ const Vendor = {
 // ---- 매장 쪽(링크 + 매장 PIN) — 고객배송 요청 ----
 const Store = {
   name: null, pin: null,
+  async shipRecent() { if (!LIVE) return demoShipRecent(this.name); const c = await liveClient(); return unwrap(await c.rpc("store_ship_recent", { p_store: this.name, p_pin: this.pin })) || []; },   /* b145 */
   async login(name, pin) {
     if (!LIVE) { const s = (Demo.load().stores || []).find(x => x.name === name && x.active !== false && x.kind !== "center"); if (!s || s.pin !== pin) throw new Error("PIN이 맞지 않습니다"); }
     else { const c = await liveClient(); unwrap(await c.rpc("store_list", { p_store: name, p_pin: pin })); }
@@ -3739,6 +3740,7 @@ function storeNoticeHtml() {
 }
 async function storeLoad(quiet) {
   const old = new Map(ST.rows.map(d => [d.id, d]));
+  Store.shipRecent().then(x => { ST.ship = x || []; const h = document.getElementById("st-ship"); if (h) h.innerHTML = stShipHtml(); }).catch(() => {});   /* b145: 센터 출고내역서 기준 출고 */
   try { ST.rows = await Store.list(); Live.mark(); if (!ST.info) ST.info = await Store.info().catch(() => ({})) || {}; } catch (e) { Live.mark(false); if (!quiet) app.innerHTML = `<div class="empty">불러오기 실패: ${esc(e.message)}</div>`; return; }
   storeRender(); storeNoticeLoad();
   const got = ST.rows.filter(d => old.has(d.id) && d.driver_name && !old.get(d.id).driver_name);
@@ -3746,6 +3748,30 @@ async function storeLoad(quiet) {
 }
 const STORE_DELIVERY = () => true;   // b33: 매장이 하는 요청 = 고객 배송 요청(센터 출고는 매장이 임의로 요청하지 않음)
 const isOut = d => d.type !== "delivery";
+// b145: 매장 첫 화면 '📦 진천센터 출고' — 센터가 올린 출고내역서 기준(최근 3일 중 최근 2건) · 누르면 PLT 번호 목록
+function demoShipRecent(st) {
+  const db = Demo.load(), t = today(), lo = addDays(t, -2), G = {};
+  shipMerge(db.shipFiles || []).filter(x => x.kind === "center" && x.way === "센터" && x.store === st && x.date >= lo && x.date <= t).forEach(x => { const g = G[x.date + "|" + x.center] ||= { date: x.date, center: x.center, total: 0, cats: {}, plts: [] }; g.total += x.qty; g.cats[x.cat] = (g.cats[x.cat] || 0) + x.qty; });
+  Object.values(G).forEach(g => { g.plts = (db.plt_out || []).filter(o => !o.deleted_at && o.center === g.center && o.out_date === g.date && String(o.store || "").split("/").includes(st)).map(o => ({ no: o.plt_no, cate: o.cate })); });
+  return Object.values(G).sort((a, b) => b.date.localeCompare(a.date));
+}
+const shipNum = q => Math.round(+q * 10) / 10;
+function stShipHtml() {
+  const L = (ST.ship || []).slice(0, 2); if (!L.length) return "";
+  return L.map((g, i) => `<button type="button" class="st-ship${g.date === today() ? " now" : ""}" data-shipi="${i}"><span class="st-ship-ic" aria-hidden="true">📦</span><span class="st-ship-t"><b>${dLabel(g.date)}${g.date === today() ? " 오늘" : ""} ${esc(g.center)} 출고 · ${shipNum(g.total)} PLT</b><small>${Object.entries(g.cats || {}).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${esc(c)} ${shipNum(q)}`).join(" · ")}</small></span><i>${(g.plts || []).length ? `번호 ${g.plts.length}개 ›` : "›"}</i></button>`).join("");
+}
+function openStShip(g) {
+  if (!g) return; const by = {}; (g.plts || []).forEach(p => (by[p.cate || "기타"] ||= []).push(p.no));
+  const el = document.createElement("div"); el.className = "sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "센터 출고 PLT");
+  el.innerHTML = `<header><button class="btn ghost" aria-label="닫기">←</button><h3>📦 ${dLabel(g.date)} ${esc(g.center)} 출고 · ${shipNum(g.total)} PLT</h3></header><div class="body">
+    <p class="hint" style="margin-top:0">센터가 올린 출고내역서 기준입니다. 차가 오면 아래 번호와 맞춰 보세요. 번호 없는 PLT(사입 · FC 등)는 수량만 있습니다.</p>
+    <div class="kpis">${Object.entries(g.cats || {}).sort((a, b) => b[1] - a[1]).map(([c, q]) => `<div class="kpi"><div class="l">${esc(c)}</div><div class="v num">${shipNum(q)}</div><div class="s">번호 ${(by[c] || []).length}개</div></div>`).join("")}</div>
+    ${Object.keys(by).length ? Object.entries(by).map(([c, N]) => `<p class="sec-t">${esc(c)} <b class="num">${N.length}</b></p><div class="st-ship-nos">${N.map(n => `<span class="num">${esc(n)}</span>`).join("")}</div>`).join("") : `<p class="muted">PLT 번호 목록이 아직 없습니다.</p>`}</div>`;
+  document.body.appendChild(el); el.querySelector("header .btn").onclick = () => el.remove();
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-shipi]"); if (b) openStShip((ST.ship || [])[+b.dataset.shipi]); });
+// 입고 사진 PLT 수 기본값 = 최근 출고내역서의 그 카테고리 수량(오늘 것 먼저)
+const shipQtyFor = cate => { const g = (ST.ship || [])[0]; const q = g && g.cats ? g.cats[cate] : null; return q > 0 ? Math.round(q) : null; };
 function storeRender() {
   setTheme("store");
   const rows = ST.rows.filter(d => isOut(d) ? inScope(d) : STORE_DELIVERY());
@@ -3758,6 +3784,7 @@ function storeRender() {
     <div class="m-head store" data-todo-host="store">${(NOTI.all || []).some(m => m.ack_at || (m.pin_until || "") < today()) ? `<button type="button" class="ntc-past-btn" data-ntcpast>📢 지난 공지 <b>${NOTI.all.filter(m => m.ack_at || (m.pin_until || "") < today()).length}</b></button>` : ""}${storeNoticeHtml()}<div class="st-name">${esc(Store.name)}</div><div class="who st-sub">킹콩백화점 · 우리 매장 · 입고 · 고객 배송${modeTag()}</div>
       ${ST.info?.contact_name || ST.info?.contact_phone ? `<button type="button" class="st-contact" id="s-ct"><span>☎ 입출고 담당</span><b>${esc(ST.info.contact_name || "")} ${esc(ST.info.contact_phone || "")}</b><i>고치기</i></button>` : `<button type="button" class="st-contact need" id="s-ct"><span>☎ 입출고 담당자 연락처</span><b>눌러서 넣어 주세요</b><i>더한물류 · 센터가 연락할 번호</i></button>`}
       ${(() => { const T = ST.rows.filter(d => d.to_place === Store.name && d.run_date === today() && ["assigned", "done"].includes(d.status) && !d.received_at && d.type !== "delivery"); return T.length ? `<div class="st-today">${ICO.truck}<span><b>오늘 들어올 차 ${T.length}대</b> ${T.slice(0, 3).map(d => `${esc(d.from_place)}${d.time_slot ? " " + esc(d.time_slot) : ""} ${d.plt_qty ?? ""}PLT${d.driver_name ? ` · ${esc(d.driver_name)}` : ""}${d.driver_phone ? ` <a href="tel:${esc(phoneDigits(d.driver_phone))}">☎</a>` : ""}`).join(" / ")}${T.length > 3 ? " …" : ""}</span></div>` : ""; })()}
+      <div id="st-ship">${stShipHtml()}</div>
       ${todoHtml(TD, `배차 기다림 ${open.filter(d => d.status === "requested").length} · 배차 완료 ${open.filter(d => d.status === "assigned").length}건${!LIVE && location.hash.includes("s=") ? ` · <a href="#" id="to-admin" style="color:inherit">관리자 화면으로</a>` : ""}`)}
       <div class="quick2"><button class="btn primary" id="s-rcv" type="button"><b>${ICO.cam} 입고사진 공유</b><small>XLG 등 PLT 사진 · 🧾 파레트 회수 전표 → ${esc(RCV_CENTER())}</small></button>
         <button class="btn" id="s-inbox" type="button"><b>센터 알림</b><small>${IN_UNREAD.store ? `새 알림 ${IN_UNREAD.store}건` : "직출 입고 안내"}</small></button></div>
@@ -5913,6 +5940,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 145, who: ["store", "center", "admin"], t: "매장 첫 화면에 '📦 진천센터 출고 · N PLT'(센터 출고내역서 기준 · 카테고리별) — 누르면 PLT 번호 목록. 입고 사진 PLT 수 기본값도 출고내역서 수량으로" },
   { b: 144, who: ["center", "admin", "store"], t: "센터 → 매장 운행에 '출고내역서 N PLT'를 배차 PLT 옆에 같이 표시 — 배차 PLT = 차량 · 운임 기준(대형 PLT 반영), 출고내역서 PLT = 실제 물량 기준" },
   { b: 143, who: ["center", "admin"], t: "센터 출고내역서를 올리면 PLT NO.가 출고 PLT 목록에 자동 등록 — 출고 PLT 사진 · 번호 인식 없이 출고내역서 하나로(최근 30일 · 같은 날 같은 번호는 한 번만)" },
   { b: 142, who: ["admin", "center"], t: "「본사배차내역」 시트 연결 — 진천센터 출고 · 매장 간 이동 · 콜드체인 운행의 기사 · 운임이 대장 · 물류비에 들어옴(센터가 앱으로 낸 요청은 같은 날 · 같은 구간 시트 줄과 합쳐짐)" },
@@ -6726,7 +6754,7 @@ const RCV_MAX = 40;
 const rcvPhoto = async file => { for (const side of [900, 700]) { let img; try { img = await loadBitmap(file); return bmpCanvas(img, side).toDataURL("image/jpeg", 0.6); } catch (e) { if (side === 700) throw e; await new Promise(r => setTimeout(r, 300)); } finally { try { img?.close?.(); } catch (_) {} } } };
 // ---- 매장: 사진 보내기
 function openRcvReport() {
-  const t = today(), R = { date: t, cate: "XLG", qty: 1, qtyTouched: false, memo: "", photos: [], nos: [], reading: 0, pr: new Map(), bc: new Set(), slip: new Set(), slipTouched: false, slipBusy: 0, center: RCV_CENTER() };
+  const t = today(), R = { date: t, cate: "XLG", qty: (typeof ST !== "undefined" && Store.name && shipQtyFor("XLG")) || 1, qtyTouched: false, memo: "", photos: [], nos: [], reading: 0, pr: new Map(), bc: new Set(), slip: new Set(), slipTouched: false, slipBusy: 0, center: RCV_CENTER() };
   const el = document.createElement("div"); el.className = "sheet po-sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "입고사진 공유");
   el.innerHTML = `<header><button class="btn ghost" id="rcx" aria-label="닫기">←</button><h3>입고사진 공유 · ${esc(Store.name)}</h3></header><div class="m-tabs rc-kind" role="tablist" aria-label="보낼 사진 종류"><button type="button" role="tab" data-rck="rcv" aria-pressed="true">${ICO.cam} 입고 사진 <small>PLT</small></button><button type="button" role="tab" data-rck="pal" aria-pressed="false">🧾 파레트 회수 전표</button></div>${KEEP7}<div class="gal-entry"><button class="btn primary" id="rc-gal-all" type="button">${ICO.cam} 사진 모아보기 <small>날짜별</small></button></div><div class="rc-stat" id="rc-stat" hidden></div><div class="body" id="rc-b"></div><footer id="rc-f"></footer>`;
   document.body.appendChild(el); const close = () => el.remove(); $("#rcx", el).onclick = close;
@@ -6754,7 +6782,7 @@ function openRcvReport() {
     $("#rc-f", el).innerHTML = `<button class="btn" id="rc-close">닫기</button><button class="btn primary" id="rc-go" ${R.photos.length ? "" : "disabled"}>${R.photos.length > R.slip.size ? `${esc(R.cate)} ${R.qty}PLT · 사진 ${R.photos.length - R.slip.size}장` : ""}${R.slip.size ? `${R.photos.length > R.slip.size ? " + " : ""}🧾 전표 ${R.slip.size}장` : ""} 보내기</button>`;
     $("#rc-close", el).onclick = close;
     const keep = () => { R.memo = $("#rc-memo", el).value; R.date = $("#rc-d", el).value || t; };
-    $$("[data-rcc]", el).forEach(b => b.onclick = () => { keep(); R.cate = b.dataset.rcc; draw(); });
+    $$("[data-rcc]", el).forEach(b => b.onclick = () => { keep(); R.cate = b.dataset.rcc; if (!R.qtyTouched && Store.name) { const q = shipQtyFor(R.cate); if (q) R.qty = q; } draw(); });
     $$("[data-rcw]", el).forEach(b => b.onclick = () => { keep(); R.center = b.dataset.rcw; R.cate = rcvCateFix(R.cate, R.center); draw(); });
     const q = $("#rc-q", el); q.onchange = () => { R.qty = Math.max(1, +q.value || 1); R.qtyTouched = true; keep(); draw(); };
     $("#rc-m", el).onclick = () => { keep(); R.qty = Math.max(1, R.qty - 1); R.qtyTouched = true; draw(); }; $("#rc-p", el).onclick = () => { keep(); R.qty++; R.qtyTouched = true; draw(); };
