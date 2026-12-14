@@ -24,9 +24,10 @@ const SHEETS = [
   { id: '10NZtOsKVPGEnbC79n2N9_AfLLKIzTKGifxmtAN1uD8k', source: '쿠팡배차내역',   kind: 'coupang',  vendor: '더한물류', phase: 1 },
   { id: '1kTQ8aB8WA30PoHmy8XdYzTuddqWCrk-vg8cMAu72ZWY', source: '고객배송내역',   kind: 'delivery', vendor: '더한물류', phase: 2 },
   { id: '1enm8-jKhY3bsq4-X5Opp2HsD8bRr4ZoEuN0O1E-V2tQ', source: '배차내역_경산2', kind: 'gyeongsan', vendor: '한국파렛트풀', phase: 2 },
+  { id: '1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM', source: '본사배차내역',   kind: 'coupang',  vendor: '더한물류', phase: 1 },   // b142: 진천센터 출고 · 매장 간 · 콜드체인 등(반기 탭만)
 ];
 // 숨긴 탭도 읽습니다(getSheets 는 숨김 탭 포함). 열 이름으로 찾아서 운행일 · 구간 · 차량 · 상태 · 금액 · 비고 칸에 맞춥니다
-const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업/;
+const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업|운임표|전월대비|^\d{4}년$/;
 const TZ = 'Asia/Seoul';
 
 // ▶실행은 이 함수로(맨 위 = 기본 선택). 시트 3개 + 낙찰건 + 앱요청을 지금 한 번 보냄
@@ -63,7 +64,7 @@ function sendSheet_(cfg, since, today, days) {
     const ss = SpreadsheetApp.openById(cfg.id); const rows = [];
     ss.getSheets().forEach(sh => {
       if (SKIP_TABS.test(sh.getName()) && days < 100000) return;
-      if (/양식|단가|복사용|수정전|사본|백업/.test(sh.getName())) return;
+      if (/양식|단가|복사용|수정전|사본|백업|운임표|전월대비|^\d{4}년$/.test(sh.getName())) return;   // b142: 본사배차내역의 '2026년' 전체 탭은 반기 탭과 겹쳐서 제외
       const v = sh.getDataRange().getValues();
       const parsed = cfg.kind === 'delivery' ? parseDelivery_(v, cfg, sh.getName(), today) : parseRun_(v, cfg, sh.getName(), today);
       parsed.forEach(r => { if (r.run_date >= since) rows.push(r); });

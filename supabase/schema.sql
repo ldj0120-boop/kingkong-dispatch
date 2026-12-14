@@ -4904,3 +4904,13 @@ do $do$ declare p record; begin
     if p.cmd in ('SELECT', 'DELETE') or p.with_check is null then execute format('alter policy %I on public.%I using ((select is_staff()))', p.policyname, p.tablename);
     else execute format('alter policy %I on public.%I using ((select is_staff())) with check ((select is_staff()))', p.policyname, p.tablename); end if;
   end loop; end $do$;
+
+-- b142 (live 적용됨): 「본사배차내역」 시트 연결 — 진천센터 출고 · 매장 간 · 콜드체인 운행
+--  sheet_push: p_source 허용 목록에 '본사배차내역' 추가
+--    if p_source not in ('쿠팡배차내역', '배차내역_경산2', '고객배송내역', '본사배차내역') then raise exception 'source'; end if;
+--  sheet_upsert: ① 시트 줄 ↔ 센터가 앱으로 낸 요청(type center) 합치기
+--      and d.type = coalesce(x->>'type','coupang')
+--   →  and (d.type = coalesce(x->>'type','coupang') or (d.type = 'center' and coalesce(x->>'type','coupang') = 'coupang'))
+--    ② 새 줄: 본사배차내역의 진천 · 기흥 · 콜드체인센터 출발 줄은 type center 로
+--      values (coalesce(x->>'type','coupang'), st, ...
+--   →  values (case when p_source = '본사배차내역' and x->>'from_place' in ('진천센터', '기흥센터', '콜드체인센터') then 'center' else coalesce(x->>'type','coupang') end, st, ...

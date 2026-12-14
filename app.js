@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "141";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "142";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1804,7 +1804,7 @@ function viewSetup(v) {
         <td><input readonly value="${esc(base + "?c=" + encodeURIComponent(x.name))}" style="width:100%;border:1px solid var(--line);border-radius:7px;padding:5px 7px;background:var(--panel2)" onclick="this.select()"></td>
         <td class="row" style="gap:6px;flex-wrap:nowrap"><a class="btn sm" href="${esc(base + "?c=" + encodeURIComponent(x.name))}" target="_blank" rel="noopener">새 창</a><button class="btn sm" data-cprev="${esc(x.name)}">이 창에서 보기</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">등록된 확인 담당자가 없습니다(운영 가이드의 SQL로 추가)</td></tr>`}</tbody></table></div></div>
     <div class="card" id="st-card"><h2>저장 공간</h2><p class="sub">서버 저장 공간 사용량입니다. <b>50%를 넘으면 본사 휴대폰으로 하루 한 번 알림</b>이 갑니다. 입고사진 원본은 <b>7일</b> 보관 후 작은 미리보기만 남고, 대장 자동 백업은 최근 30일치만 둡니다(매시간 자동 정리).</p><div id="st-b" class="muted">${LIVE ? "불러오는 중…" : "연습 모드 — 서버 없음"}</div></div>
-    <div class="card"><h2>구글시트 동기화(1시간마다)</h2><p class="sub">「킹콩_쿠팡배차내역」 · 「매장출고_고객배송내역」 · 「배차내역_경산2」에서 최근 45일 줄을 가져옵니다. 시트에서 온 줄은 대장에 <span class="flag sh-flag">시트</span> 표시 — 테스트 기간엔 시트가 원본이라 시트에서 고쳐 주세요. 확인 · 정산 확정된 줄은 덮어쓰지 않습니다.<br><b>매장 앱 고객배송 요청</b>은 같은 스크립트가 「매장출고_고객배송내역」의 <b>'앱요청_복사용'</b> 탭에 1시간마다 적습니다(편집 권한이 없으면 내 드라이브 「킹콩배차_매장앱_고객배송요청」에). 그 줄을 월별 탭에 옮겨 적으면 같은 배차로 이어집니다(연락처 · 매장 · 날짜 ±14일로 맞춤).</p><div id="sync-st" class="muted">${LIVE ? "불러오는 중…" : "데모 화면 — DB(3단계) 연결과 시트 스크립트 설치 뒤 여기에 마지막 동기화 시각이 나옵니다"}</div></div>
+    <div class="card"><h2>구글시트 동기화(1시간마다)</h2><p class="sub">「킹콩_쿠팡배차내역」 · 「본사배차내역」 · 「매장출고_고객배송내역」 · 「배차내역_경산2」에서 최근 45일 줄을 가져옵니다. 시트에서 온 줄은 대장에 <span class="flag sh-flag">시트</span> 표시 — 테스트 기간엔 시트가 원본이라 시트에서 고쳐 주세요. 확인 · 정산 확정된 줄은 덮어쓰지 않습니다.<br><b>매장 앱 고객배송 요청</b>은 같은 스크립트가 「매장출고_고객배송내역」의 <b>'앱요청_복사용'</b> 탭에 1시간마다 적습니다(편집 권한이 없으면 내 드라이브 「킹콩배차_매장앱_고객배송요청」에). 그 줄을 월별 탭에 옮겨 적으면 같은 배차로 이어집니다(연락처 · 매장 · 날짜 ±14일로 맞춤).</p><div id="sync-st" class="muted">${LIVE ? "불러오는 중…" : "데모 화면 — DB(3단계) 연결과 시트 스크립트 설치 뒤 여기에 마지막 동기화 시각이 나옵니다"}</div></div>
     <div class="card"><h2>PLT 사진 읽기 개선 자료</h2><p class="sub">센터가 출고 PLT를 사진으로 올렸는데 앱이 <b>못 읽었거나 틀리게 읽어 사람이 고친</b> 사진을, 고친 번호와 함께 모아 둡니다(90일 · 최대 300장). 다음 글자 인식 개선에 씁니다.</p><div class="row" style="gap:8px"><span id="pm-n" class="muted">${LIVE ? "불러오는 중…" : ""}</span><span class="sp"></span><button class="btn sm" id="pm-open" type="button">${ICO.cam} 사진 보기</button></div></div>
     <div class="card"><h2>센터 링크 (1단계: 진천센터)</h2><p class="sub">센터 담당자가 휴대폰 · PC에서 <b>링크 + PIN</b>으로 들어와 출고 · 입고 요청과 진행(차량 등록)을 봅니다. 우리 센터 출발 · 도착 · 우리가 요청한 건만 보이고 <b>금액은 보이지 않습니다</b>. 차량이 등록되면 센터 휴대폰으로 알림이 갑니다.</p>
       <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>센터</th><th>PIN</th><th>접속 링크</th><th></th></tr></thead><tbody>${(S.refs.stores || []).filter(x => x.kind === "center").map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${LIVE ? '<span class="muted">SQL로 관리</span>' : `<span class="num">${esc(x.pin)}</span>`}</td>
@@ -5913,6 +5913,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 142, who: ["admin", "center"], t: "「본사배차내역」 시트 연결 — 진천센터 출고 · 매장 간 이동 · 콜드체인 운행의 기사 · 운임이 대장 · 물류비에 들어옴(센터가 앱으로 낸 요청은 같은 날 · 같은 구간 시트 줄과 합쳐짐)" },
   { b: 141, who: ["center"], t: "매장에 알림: 받는 매장 찾기 칸에 한글 칠 때 'ㅅㅜㅇㅜㅓㄴ'처럼 자모가 풀리던 것 고침" },
   { b: 140, who: ["store"], t: "센터 공지 '눌러서 전체 보기'를 눌러도 안 펼쳐지던 것 고침(글자 · 본문 어디를 눌러도 펼쳐짐)" },
   { b: 139, who: ["admin", "center", "vendor"], t: "간편화 — 본사 접속 현황의 🐶 기능 사용 감시 삭제(수집도 끔) · 안 쓰는 버튼 숨김: 더한물류 카톡 일괄 등록 · 한 번에 입력 · 엑셀 양식/올리기 · 운행내역서 올리기 · 내가 등록한 요청 정리, 센터 휴대폰 화면 엑셀 양식/요청 올리기, 본사 수정 기록 CSV · 주간 요약 복사 · 대시보드 '현황 · 통계 · 물류비 그래프'(💰 물류비 탭에 같은 내용)" },
