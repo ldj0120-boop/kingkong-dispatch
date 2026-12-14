@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "143";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "144";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1385,7 +1385,7 @@ function viewLedger(v) {
       <tbody>${L.map((d, i) => { const df = d.rate_fare && d.base_fare ? billed(d) - d.rate_fare : null; return `<tr data-id="${d.id}" data-i="${i}" class="${S.sel.has(d.id) ? "sel" : ""} st-${d.status}">
         <td class="ckc"><input type="checkbox" class="ck" value="${d.id}" ${S.sel.has(d.id) ? "checked" : ""} aria-label="선택"></td>
         <td class="num">${dLabel(d.run_date)}${d.time_slot ? ` <span class="muted">${esc(d.time_slot)}</span>` : ""}</td><td>${typeTag(d.type)}</td><td>${stTag(d.status)}${d.origin === "vendor" ? '<span class="flag">업체 등록</span>' : d.origin === "store" ? `<span class="flag st-flag">${esc(d.orderer || "매장")} 요청</span>` : d.origin === "sheet" ? '<span class="flag sh-flag" title="구글시트에서 1시간마다 가져온 줄 — 시트에서 고치세요">시트</span>' : ""}${evBadges(d)}</td>
-        <td>${esc(d.from_place)}${d.orderer && d.orderer !== "킹콩본사" && d.origin !== "store" ? `<div class="kmeta">발주 ${esc(d.orderer)}</div>` : ""}</td><td>${esc(d.type === "delivery" ? (d.delivery?.address || "고객") : d.to_place)}</td><td class="r num">${d.plt_qty ?? ""}${d.temp && d.temp !== "상온" ? ` <span class="muted">${esc(d.temp)}</span>` : ""}</td>
+        <td>${esc(d.from_place)}${d.orderer && d.orderer !== "킹콩본사" && d.origin !== "store" ? `<div class="kmeta">발주 ${esc(d.orderer)}</div>` : ""}</td><td>${esc(d.type === "delivery" ? (d.delivery?.address || "고객") : d.to_place)}</td><td class="r num">${d.plt_qty ?? ""}${d.temp && d.temp !== "상온" ? ` <span class="muted">${esc(d.temp)}</span>` : ""}${shqTag(d, 1)}</td>
         <td>${esc(d.driver_name || "")}</td><td class="num">${esc(d.vehicle_no || "")}</td><td class="r num">${d.vehicle_ton ?? ""}${d.vehicle_body ? `<span class="muted"> ${esc(d.vehicle_body)}</span>` : ""}</td>
         <td class="r num">${won(d.base_fare)}</td><td class="r num">${d.extra_fare ? won(d.extra_fare) : ""}</td><td class="r num"><b>${d.base_fare ? won(billed(d)) : ""}</b></td>
         <td class="r num ${df > 0 ? "diff-up" : ""}">${df == null ? "" : (df > 0 ? "▲" : df < 0 ? "▼" : "") + won(Math.abs(df))}</td><td class="memo" onclick="event.stopPropagation()"><div class="memo-in">${qBadge(d)}<span class="muted">${esc((d.comments || []).slice(-1)[0]?.body || d.extra_reason || d.cargo_note || d.delivery?.product || "")}</span></div><button class="btn sm ghost ask" data-ask="${d.id}" title="이 건에 대해 더한물류에 질문">질문</button></td>
@@ -1443,7 +1443,7 @@ function confirmDelete(rows, after) {
     <div class="del-banner"><span class="del-ic" aria-hidden="true">!</span><div><b id="del-t">${rows.length}건을 통합 대장에서 삭제합니다</b><span>업체 · 매장 · 확인 담당자 화면에서도 사라집니다. 삭제한 건은 <b>설정 › 휴지통</b>에서 되살릴 수 있고, 누가 언제 왜 지웠는지 수정 기록에 남습니다.</span></div></div>
     ${fare ? `<div class="warn-box" style="margin:12px 16px 0">이 중 <b>${fare}건은 더한물류가 금액까지 넣은 건</b>입니다. 운행한 건이면 삭제 대신 '취소'나 질문으로 처리해 주세요.</div>` : ""}
     <div class="del-list"><table class="tbl"><thead><tr><th>#</th><th>운행일</th><th>구간</th><th>상태</th><th>기사</th><th class="r">금액</th></tr></thead><tbody>
-      ${rows.map(d => `<tr><td class="num">${d.id}</td><td>${dLabel(d.run_date)}</td><td>${typeTag(d.type)} ${esc(d.from_place)} → ${esc(d.type === "delivery" ? (d.delivery?.customer_name || "고객") : d.to_place)}${d.plt_qty != null ? ` · ${d.plt_qty}PLT` : ""}</td><td>${stTag(d.status)}</td><td>${esc(d.driver_name || "")}</td><td class="r num">${d.base_fare ? won(billed(d)) : "-"}</td></tr>`).join("")}</tbody></table></div>
+      ${rows.map(d => `<tr><td class="num">${d.id}</td><td>${dLabel(d.run_date)}</td><td>${typeTag(d.type)} ${esc(d.from_place)} → ${esc(d.type === "delivery" ? (d.delivery?.customer_name || "고객") : d.to_place)}${d.plt_qty != null ? ` · ${d.plt_qty}PLT` : ""}${shqTag(d)}</td><td>${stTag(d.status)}</td><td>${esc(d.driver_name || "")}</td><td class="r num">${d.base_fare ? won(billed(d)) : "-"}</td></tr>`).join("")}</tbody></table></div>
     <div class="del-form"><p class="sec-t">삭제 사유 (필수)</p><div class="chips">${["중복 등록", "잘못 입력", "요청 취소(배차 전)", "테스트 데이터"].map(x => `<button type="button" data-r="${x}">${x}</button>`).join("")}</div>
       <input id="del-r" placeholder="사유를 고르거나 직접 쓰세요" aria-label="삭제 사유">
       <label class="del-ck"><input type="checkbox" id="del-ok"> 위 <b>${rows.length}건</b>을 삭제하는 것이 맞습니다</label></div>
@@ -2101,7 +2101,7 @@ function cardHtml(d) {
   return `<button class="m-card t-${d.type}" data-id="${d.id}">
     <div class="row" style="justify-content:space-between"><span class="row" style="gap:4px">${typeTag(d.type)}${evBadges(d)}${qBadge(d)}${d.origin === "store" ? '<span class="flag st-flag">매장</span>' : ""}</span>${d.status === "canceled" ? stTag("canceled") : needsInput(d) ? `<span class="need">${d.status === "requested" && (d.events || []).some(e => TROUBLE.includes(e.kind)) ? "재배차 필요" : "입력 필요"}</span>` : stTag(d.status)}</div>
     <div class="route">${esc(d.from_place)} <span class="arw">→</span> ${esc(to)}</div>${pickupHtml(d, true)}
-    <div class="meta">${d.time_slot ? `<span>${esc(d.time_slot)}</span>` : ""}${d.plt_qty != null ? `<span>${d.plt_qty} PLT</span>` : ""}${d.group_no ? `<span>그룹 ${esc(d.group_no)}</span>` : ""}${d.via_place ? `<span>경유 ${esc(d.via_place)}</span>` : ""}${d.temp && d.temp !== "상온" ? `<span>${esc(d.temp)}</span>` : ""}${d.type === "delivery" ? `<span>${esc(d.delivery?.product || "")} ${esc(d.delivery?.qty || "")}</span>` : ""}${d.cargo_note && d.type !== "delivery" ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
+    <div class="meta">${d.time_slot ? `<span>${esc(d.time_slot)}</span>` : ""}${d.plt_qty != null ? `<span>${d.plt_qty} PLT</span>` : ""}${shqTag(d)}${d.group_no ? `<span>그룹 ${esc(d.group_no)}</span>` : ""}${d.via_place ? `<span>경유 ${esc(d.via_place)}</span>` : ""}${d.temp && d.temp !== "상온" ? `<span>${esc(d.temp)}</span>` : ""}${d.type === "delivery" ? `<span>${esc(d.delivery?.product || "")} ${esc(d.delivery?.qty || "")}</span>` : ""}${d.cargo_note && d.type !== "delivery" ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
     ${d.driver_name ? `<div class="meta"><span>${esc(d.driver_name)}</span><span>${esc(d.vehicle_no || "")}</span><span>${d.vehicle_ton ? d.vehicle_ton + "톤" : ""}${esc(d.vehicle_body || "")}</span>${d.base_fare ? `<span class="amt">${won(billed(d))}원</span>` : ""}</div>` : ""}
   </button>`;
 }
@@ -3526,7 +3526,7 @@ function centerCard(d) {
   return `<button class="m-card t-${d.type}${mine ? " mine" : ""}" data-id="${d.id}">
     <div class="row" style="justify-content:space-between"><span class="row" style="gap:4px">${d.tote ? `<span class="flag tote-flag">토트박스 회수 ${d.tote_qty ?? ""}개</span>` : typeTag(d.type)}${mine ? '<span class="flag mine-flag">내 요청</span>' : d.orderer && d.orderer !== Center.name ? `<span class="flag">${esc(d.orderer)}</span>` : ""}${d.origin === "store" && !d.orderer ? (d.center_ok_at ? '<span class="flag ok-flag">센터 확인됨</span>' : storeReqNeedAck(d) ? '<span class="flag ack-flag">매장 요청 · 확인 필요</span>' : '<span class="flag st-flag">매장 요청</span>') : ""}</span><span class="muted">${dLabel(d.run_date)}${d.time_slot ? " · " + esc(d.time_slot) : ""}</span></div>
     <div class="route">${esc(d.from_place)} <span class="arw">→</span> ${esc(d.type === "delivery" ? "고객 " + (d.delivery?.customer_name || "") : d.to_place)}</div>${d.type === "delivery" && d.delivery ? `<div class="meta"><span><b>${esc(d.delivery.product || "")} ${esc(d.delivery.qty || "")}</b></span><span>${esc(String(d.delivery.address || "").slice(0, 30))}</span></div>` : ""}${pickupHtml(d, true)}${outSteps(d.status, false, d.received_at)}
-    <div class="meta">${d.plt_qty != null ? `<span><b>${d.plt_qty} PLT</b></span>` : ""}${d.driver_name ? `<span>${esc(d.driver_name)}</span><span>${esc(d.vehicle_no || "")}</span>${d.vehicle_ton ? `<span>${d.vehicle_ton}톤</span>` : ""}` : d.status === "requested" ? "<span>배차 기다리는 중</span>" : ""}${d.group_no ? `<span>그룹 ${esc(d.group_no)}</span>` : ""}${d.cargo_note ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
+    <div class="meta">${d.plt_qty != null ? `<span><b>${d.plt_qty} PLT</b></span>` : ""}${shqTag(d)}${d.driver_name ? `<span>${esc(d.driver_name)}</span><span>${esc(d.vehicle_no || "")}</span>${d.vehicle_ton ? `<span>${d.vehicle_ton}톤</span>` : ""}` : d.status === "requested" ? "<span>배차 기다리는 중</span>" : ""}${d.group_no ? `<span>그룹 ${esc(d.group_no)}</span>` : ""}${d.cargo_note ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
     ${last ? `<div class="meta"><span class="evb ${last.kind === "return" ? "ev-r" : last.kind === "change" ? "ev-ch" : "ev-c"}">${esc(EVENT_KINDS[last.kind])}</span><span>${esc(last.reason || last.note || "")}</span></div>` : ""}
   </button>`;
 }
@@ -3801,7 +3801,7 @@ function storeOutCard(d) {
   return `<button class="m-card t-${d.type}" data-id="${d.id}">
     <div class="row" style="justify-content:space-between"><span class="row" style="gap:4px">${typeTag(d.type)}${d.origin === "store" ? '<span class="flag st-flag">우리 매장 요청</span>' : ""}${d.origin === "store" && !d.orderer && d.status !== "canceled" ? (d.center_ok_at ? '<span class="flag ok-flag">센터 확인됨</span>' : '<span class="flag">센터 확인 전</span>') : ""}${!d.received_at && ["assigned", "done", "checked", "confirmed"].includes(d.status) && d.run_date <= today() && d.run_date >= RCV_FROM ? '<span class="flag ack-flag">입고 완료 눌러 주세요</span>' : ""}</span><span class="muted">${dLabel(d.run_date)}${d.time_slot ? " · " + esc(d.time_slot) : ""}</span></div>
     <div class="route">${esc(d.from_place)} <span class="arw">→</span> ${esc(d.to_place)}</div>${outSteps(d.status, false, d.received_at)}
-    <div class="meta">${d.plt_qty != null ? `<span><b>${d.plt_qty} PLT</b></span>` : ""}${d.driver_name ? `<span>기사 ${esc(d.driver_name)}</span><span>${esc(d.vehicle_no || "")}</span>` : d.status === "requested" ? "<span>배차 기다리는 중</span>" : ""}${d.cargo_note ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
+    <div class="meta">${d.plt_qty != null ? `<span><b>${d.plt_qty} PLT</b></span>` : ""}${shqTag(d)}${d.driver_name ? `<span>기사 ${esc(d.driver_name)}</span><span>${esc(d.vehicle_no || "")}</span>` : d.status === "requested" ? "<span>배차 기다리는 중</span>" : ""}${d.cargo_note ? `<span>${esc(d.cargo_note)}</span>` : ""}</div>
     ${last ? `<div class="meta"><span class="evb ${last.kind === "return" ? "ev-r" : last.kind === "change" ? "ev-ch" : "ev-c"}">${esc(EVENT_KINDS[last.kind])}</span><span>${esc(last.reason || last.note || "")}</span></div>` : ""}
   </button>`;
 }
@@ -5867,7 +5867,7 @@ function centerDesk() {
   const last = d => (d.events || []).filter(e => TROUBLE.includes(e.kind) || e.kind === "change").slice(-1)[0];
   const row = d => { const e = last(d); return `<tr data-id="${d.id}" class="st-${d.status}${isMine(d) ? " mine-row" : ""}">
     <td>${dLabel(d.run_date)}${d.run_date === t ? ' <b class="today">오늘</b>' : ""}<div class="kmeta">${esc(d.time_slot || "")}</div></td><td>${typeTag(d.type)}</td>
-    <td class="rt"><b>${esc(d.from_place)} → ${esc(d.to_place)}</b>${pickupHtml(d, true)}<div class="kmeta">${[d.plt_qty != null ? d.plt_qty + "PLT" : "", d.temp && d.temp !== "상온" ? esc(d.temp) : "", d.group_no ? "그룹 " + esc(d.group_no) : "", esc(d.cargo_note || "")].filter(Boolean).join(" · ")} ${evBadges(d)}</div></td>
+    <td class="rt"><b>${esc(d.from_place)} → ${esc(d.to_place)}</b>${pickupHtml(d, true)}<div class="kmeta">${[d.plt_qty != null ? d.plt_qty + "PLT" : "", d.temp && d.temp !== "상온" ? esc(d.temp) : "", d.group_no ? "그룹 " + esc(d.group_no) : "", esc(d.cargo_note || "")].filter(Boolean).join(" · ")} ${shqTag(d)}${evBadges(d)}</div></td>
     <td>${isMine(d) ? '<span class="flag mine-flag">내 요청</span>' : esc(d.orderer || "")}<div class="kmeta">${esc(d.requested_by || "")}</div></td>
     <td>${stTag(d.status)}</td><td>${esc(d.driver_name || "")}</td><td>${d.driver_phone ? `<a href="tel:${esc(d.driver_phone)}">${esc(d.driver_phone)}</a>` : ""}</td>
     <td>${esc(d.vehicle_no || "")}</td><td>${d.vehicle_ton ? d.vehicle_ton + "톤" : ""}<div class="kmeta">${esc(d.vehicle_body || "")}</div></td>
@@ -5913,6 +5913,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 144, who: ["center", "admin", "store"], t: "센터 → 매장 운행에 '출고내역서 N PLT'를 배차 PLT 옆에 같이 표시 — 배차 PLT = 차량 · 운임 기준(대형 PLT 반영), 출고내역서 PLT = 실제 물량 기준" },
   { b: 143, who: ["center", "admin"], t: "센터 출고내역서를 올리면 PLT NO.가 출고 PLT 목록에 자동 등록 — 출고 PLT 사진 · 번호 인식 없이 출고내역서 하나로(최근 30일 · 같은 날 같은 번호는 한 번만)" },
   { b: 142, who: ["admin", "center"], t: "「본사배차내역」 시트 연결 — 진천센터 출고 · 매장 간 이동 · 콜드체인 운행의 기사 · 운임이 대장 · 물류비에 들어옴(센터가 앱으로 낸 요청은 같은 날 · 같은 구간 시트 줄과 합쳐짐)" },
   { b: 141, who: ["center"], t: "매장에 알림: 받는 매장 찾기 칸에 한글 칠 때 'ㅅㅜㅇㅜㅓㄴ'처럼 자모가 풀리던 것 고침" },
@@ -8064,6 +8065,22 @@ async function sumShipFiles(role) {
   } catch (_) { SUMC.ship = SUMC.ship || []; }
   SUMC.shipAt = Date.now(); return SUMC.ship;
 }
+// b144: 센터 → 매장 운행 옆에 '출고내역서 N PLT'(물량 기준)를 같이 — 배차 PLT(차량 · 운임 기준)와 나란히. 같은 날 · 같은 센터 → 같은 매장 합계
+const SHQ = { map: null, at: 0, busy: false };
+function shqTag(d, short) { if (!d || d.type !== "center" || !SHIP_CENTERS.includes(d.from_place) || !d.to_place) return ""; return `<span class="shq${short ? " sm" : ""}" data-shq="${esc(d.from_place + "|" + d.run_date + "|" + d.to_place)}" title="센터 출고내역서 기준 PLT(물량) — 배차 PLT는 차량 · 운임 기준"></span>`; }
+async function shqLoad() {
+  if (SHQ.busy || (SHQ.map && Date.now() - SHQ.at < 120e3)) return; SHQ.busy = true;
+  try { const files = await sumShipFiles(Center.name ? "center" : "staff"), m = new Map();
+    shipMerge(files || []).forEach(x => { if (x.way !== "센터") return; const k = x.center + "|" + x.date + "|" + x.store; m.set(k, (m.get(k) || 0) + x.qty); });
+    SHQ.map = m; } catch (_) { SHQ.map = SHQ.map || new Map(); }
+  SHQ.at = Date.now(); SHQ.busy = false; shqFill();
+}
+function shqFill() {
+  const E = document.querySelectorAll(".shq[data-shq]:not([data-ok])"); if (!E.length) return;
+  if (!SHQ.map || Date.now() - SHQ.at > 120e3) { shqLoad(); if (!SHQ.map) return; }
+  E.forEach(e => { e.dataset.ok = "1"; const q = SHQ.map.get(e.dataset.shq); if (q == null) return; e.textContent = e.classList.contains("sm") ? `내역서 ${Math.round(q * 10) / 10}` : `출고내역서 ${Math.round(q * 10) / 10} PLT`; });
+}
+{ let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(shqFill, 150); }).observe(document.documentElement, { childList: true, subtree: true }); }
 function sumShipHtml(files, onlyCenter) {
   const t = today(), y = addDays(t, -1), m0 = t.slice(0, 7) + "-01", all = shipMerge(files || []).filter(x => !onlyCenter || x.center === onlyCenter);
   const P = (a, b) => all.filter(x => x.date >= a && x.date <= b).reduce((s, x) => s + x.qty, 0);
