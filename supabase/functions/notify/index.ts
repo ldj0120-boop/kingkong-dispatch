@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     catch (e) { const x = e as { statusCode?: number; body?: string; message?: string }, code = x.statusCode || 0; fail.push(code);
       let host = ""; try { host = new URL(s.sub?.endpoint).host; } catch (_) {}
       errs.push(`${code} ${host} ${String(x.body || x.message || "").slice(0, 120)}`);
-      if (code === 404 || code === 410) await sb.from("push_subs").delete().eq("id", s.id); }   // 없어진 기기만 정리(403 은 서버 쪽 문제일 수 있어 남김)   // 지워진 기기 · 예전 키로 등록된 기기는 정리(앱을 열면 새 키로 다시 등록)
+      const dead = code === 404 || code === 410 || /VapidPkHashMismatch|VAPID credentials in the authorization header do not correspond/i.test(String(x.body || x.message || "")); if (dead) await sb.from("push_subs").delete().eq("id", s.id); }   /* b142: 예전 키로 등록된 기기(403/400 키 불일치)도 정리 */   // 없어진 기기만 정리(403 은 서버 쪽 문제일 수 있어 남김)   // 지워진 기기 · 예전 키로 등록된 기기는 정리(앱을 열면 새 키로 다시 등록)
   }));
   await sb.from("push_log").insert({ to_list: to, title, targets: targets.length, sent, fail, test: !!test, err: errs.length ? errs.join(" | ").slice(0, 1000) : null });   // b125: 발송 기록(본사 알림 상태 카드)
   return new Response(JSON.stringify({ targets: targets.length, sent, fail }), { headers: { "Content-Type": "application/json" } });
