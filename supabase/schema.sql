@@ -4943,3 +4943,10 @@ end $fn$;
 revoke all on function store_ship_recent(text,text) from public;
 grant execute on function store_ship_recent(text,text) to anon, authenticated;
 notify pgrst, 'reload schema';
+
+-- b146 (live 적용됨): 진천센터(허브)가 이천센터 출고 PLT도 저장 · 목록 · 전표 · 삭제 — plt_hub_ok
+create or replace function plt_hub_ok(p_name text, p_center text) returns boolean language sql immutable as $fn$ select p_center = p_name or (p_name = '진천센터' and p_center = '이천센터') $fn$;
+--  plt_out_save: c := case when p_kind = 'center' then (case when p_name = '진천센터' and p_center = '이천센터' then p_center else p_name end) else ...
+--  plt_out_delete / plt_out_slip / plt_out_photo / plt_out_list: (p_kind <> 'center' or center = p_name) → (p_kind <> 'center' or plt_hub_ok(p_name, center))
+--  store_ship_data: 출발 센터 = 출고 구분 칸(x->>3)에 '이천센터' / '진천센터'가 있으면 그 센터, 없으면 파일 센터
+--    r as (select case when x->>3 ~ '이천센터' then '이천센터' when x->>3 ~ '진천센터' then '진천센터' else f.center end center, f.d, x->>4 cat, ...
