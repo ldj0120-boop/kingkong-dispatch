@@ -27,7 +27,7 @@ const SHEETS = [
   { id: '1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM', source: '본사배차내역',   kind: 'coupang',  vendor: '더한물류', phase: 1 },   // b142: 진천센터 출고 · 매장 간 · 콜드체인 등(반기 탭만)
 ];
 // 숨긴 탭도 읽습니다(getSheets 는 숨김 탭 포함). 열 이름으로 찾아서 운행일 · 구간 · 차량 · 상태 · 금액 · 비고 칸에 맞춥니다
-const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업|운임표|전월대비|^\d{4}년$/;
+const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업|운임표|전월대비|^\s*\d{4}\s*년/;
 const TZ = 'Asia/Seoul';
 
 // ▶실행은 이 함수로(맨 위 = 기본 선택). 시트 3개 + 낙찰건 + 앱요청을 지금 한 번 보냄
@@ -64,7 +64,7 @@ function sendSheet_(cfg, since, today, days) {
     const ss = SpreadsheetApp.openById(cfg.id); const rows = [];
     ss.getSheets().forEach(sh => {
       if (SKIP_TABS.test(sh.getName()) && days < 100000) return;
-      if (/양식|단가|복사용|수정전|사본|백업|운임표|전월대비|^\d{4}년$/.test(sh.getName())) return;   // b142: 본사배차내역의 '2026년' 전체 탭은 반기 탭과 겹쳐서 제외
+      if (/양식|단가|복사용|수정전|사본|백업|운임표|전월대비|^\s*\d{4}\s*년/.test(sh.getName())) return;   // b142: 본사배차내역의 '2026년' 전체 탭은 반기 탭과 겹쳐서 제외
       const v = sh.getDataRange().getValues();
       const parsed = cfg.kind === 'delivery' ? parseDelivery_(v, cfg, sh.getName(), today) : parseRun_(v, cfg, sh.getName(), today);
       parsed.forEach(r => { if (r.run_date >= since) rows.push(r); });
@@ -254,4 +254,32 @@ function 연결하기_처음한번만() {
   if (res.getResponseCode() !== 200) throw new Error('연결 실패: ' + res.getContentText());
   PropertiesService.getScriptProperties().setProperty('SHEET_TOKEN', t);
   console.log('연결 대기 등록됨 — Supabase SQL 에서  select sheet_pair_approve();  실행 후 설치 를 실행하세요');
+}
+
+
+// b148: 본사배차내역 '2026년 전체' 탭에서 반기 탭이 없는 기간(2026-11-01 이전)만 한 번 보냄 — 1~10월 물류비 채우기(다시 실행해도 같은 줄은 덮어쓰기만)
+function 본사연간보내기() {
+  if (!TOKEN) throw new Error("먼저 '연결하기' 를 실행하고 Supabase 에서 승인하세요");
+  const sh = SpreadsheetApp.openById('1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM').getSheets().find(x => /^\s*2026\s*년/.test(x.getName())); if (!sh) throw new Error("'2026년' 탭이 없습니다");
+  const v = sh.getDataRange().getValues(), H = v[0].map(c => s_(c).replace(/\s/g, '')), ci = n => H.indexOf(n);
+  const c = { no: ci('NO'), date: ci('운행날짜'), from: ci('상차지'), to: ci('하차지'), plt: ci('PLT수량'), drv: ci('기사이름'), car: ci('차량번호'), ton: ci('차량톤수'), amt: ci('청구금액') };
+  if (c.date < 0 || c.from < 0 || c.to < 0) throw new Error('2026년 탭 머리글을 찾지 못했습니다: ' + H.join(','));
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), out = [], seen = {};
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i], run = d_(r[c.date]); if (!run || run >= '2026-11-01') continue;
+    const from = s_(r[c.from]), to = s_(r[c.to]); if (!from || !to) continue;
+    let drv = s_(r[c.drv]); if (drv === '0') drv = '';
+    const t = ton_(r[c.ton]), base = n_(r[c.amt]), pl = s_(r[c.plt]);
+    const no = uniqNo_(seen, s_(r[c.no]) || ('r' + (i + 1)), '2026년');
+    out.push({ key: '본사배차내역:2026년:' + no, type: 'coupang', vendor: '더한물류', run_date: run, from_place: from, to_place: to,
+      plt_qty: n_(r[c.plt]), temp: /냉동/.test(pl) ? '냉동' : /냉장/.test(pl) ? '냉장' : '', driver_name: drv, vehicle_no: s_(r[c.car]).replace(/\s/g, ''), vehicle_ton: t.ton, vehicle_body: t.body,
+      base_fare: base, extra_fare: null, extra_reason: '', return_date: '', return_from: '', return_driver: '', return_fare: null, status: status_(run, today, drv, base), note: '' });
+  }
+  console.log('2026년 탭 → 11/1 이전 ' + out.length + '줄 보냄');
+  for (let k = 0; k < out.length; k += 400) {
+    const res = UrlFetchApp.fetch(ENDPOINT, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY }, payload: JSON.stringify({ p_token: TOKEN, p_source: '본사배차내역', p_rows: out.slice(k, k + 400) }) });
+    console.log('본사배차내역(2026년) ' + (k + 1) + '~' + Math.min(k + 400, out.length) + '줄 →', res.getResponseCode(), res.getContentText());
+    if (res.getResponseCode() !== 200) throw new Error('보내기 실패 ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200));
+  }
 }
