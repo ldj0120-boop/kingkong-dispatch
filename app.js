@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "146";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "147";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5940,6 +5940,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 147, who: ["center", "admin"], t: "출고내역서를 올리면 오늘 센터 출고(진천센터 · 이천센터 · 본사차량)가 출고요청으로 자동 등록 — 이미 있는 요청은 건너뜀. 매장에 알림의 '사진 안 온 출고'는 FC 직출만(센터 부분출고 제외)" },
   { b: 146, who: ["center", "admin", "store"], t: "센터 출고내역서: 블록의 출고 구분(진천센터출고 · 이천센터출고 · 본사차량)으로 출발 센터를 나눔 — 출고 PLT 목록에 [이천센터] 매장으로 따로 · 본사차량은 REMARKS에 [본사차량] · 매장 출고 카드도 센터별. 파일은 한 번만 올리면 됨" },
   { b: 145, who: ["store", "center", "admin"], t: "매장 첫 화면에 '📦 진천센터 출고 · N PLT'(센터 출고내역서 기준 · 카테고리별) — 누르면 PLT 번호 목록. 입고 사진 PLT 수 기본값도 출고내역서 수량으로" },
   { b: 144, who: ["center", "admin", "store"], t: "센터 → 매장 운행에 '출고내역서 N PLT'를 배차 PLT 옆에 같이 표시 — 배차 PLT = 차량 · 운임 기준(대형 PLT 반영), 출고내역서 PLT = 실제 물량 기준" },
@@ -7668,7 +7669,7 @@ async function missingPhotoStores() {
   const lo = addDays(today(), -1), all = CT.all || CT.rows || [], C = coldOnly() ? [Center.name] : Center.centers || [Center.name];
   const got = new Set(); try { (await RcvApi.list(lo, today())).forEach(r => got.add(r.store + "|" + r.rcv_date)); } catch (_) {}
   const I = [];
-  all.filter(d => d.type !== "delivery" && !d.tote && d.run_date >= lo && d.run_date <= today() && ["assigned", "done", "checked", "confirmed"].includes(d.status) && C.includes(d.from_place) && !C.includes(d.to_place))
+  if (coldOnly()) all.filter(d => d.type !== "delivery" && !d.tote && d.run_date >= lo && d.run_date <= today() && ["assigned", "done", "checked", "confirmed"].includes(d.status) && C.includes(d.from_place) && !C.includes(d.to_place))
     .forEach(d => I.push({ store: d.to_place, date: d.run_date, kind: "센터 출고", from: d.from_place, plt: +d.plt_qty || 0, what: d.cargo_note || "", key: "d" + d.id }));
   if (coldOnly()) await FreshApi.list().catch(() => {});
   try { const D = await Direct.list("center", lo, today()); (D.rows || []).filter(r => r.direct && r.in_date >= lo && r.in_date <= today() && (!coldOnly() || isFreshDirect(r))).forEach(r => { const st = dstore(r); if (!C.includes(st)) I.push({ store: st, date: r.in_date, kind: "FC 직출", from: r.fc, plt: pltNum(r), what: [r.cate, isNaN(parseFloat(r.plt)) ? r.plt : ""].filter(Boolean).join(" "), slot: r.slot, key: "x" + (r.key || r.no) }); }); } catch (_) {}
@@ -7687,7 +7688,7 @@ async function openStoreNotify(pre = []) {
   const stores = L.filter(x => x.kind !== "center").map(x => x.name), sel = new Set(pre.length ? pre : miss.map(m => m.store)); let tpl = 0;
   const noCt = L.filter(x => x.kind !== "center" && x.active !== false && !String(x.contact_phone || "").trim()).map(x => x.name);   // b63
   const draw = () => {
-    $("#sn-b", el).innerHTML = `${miss.length ? `<div class="sn-miss"><b>사진 안 온 출고 — 매장 ${miss.length}곳 · ${miss.reduce((a, m) => a + m.L.length, 0)}건</b> <span class="muted">(어제 · 오늘 · 매장별 날짜 · 출고 건${coldOnly() ? " · 신선만: 콜드체인 출고 + 쿠팡 신선센터 직출" : ""})</span>
+    $("#sn-b", el).innerHTML = `${miss.length ? `<div class="sn-miss"><b>사진 안 온 출고 — 매장 ${miss.length}곳 · ${miss.reduce((a, m) => a + m.L.length, 0)}건</b> <span class="muted">(어제 · 오늘 · FC 직출만 — 센터 부분출고는 사진 안 받음 · 매장별 날짜 · 출고 건${coldOnly() ? " · 신선만: 콜드체인 출고 + 쿠팡 신선센터 직출" : ""})</span>
         ${miss.map(m => `<div class="sn-ms${sel.has(m.store) ? " on" : ""}" data-ms="${esc(m.store)}" role="button" tabindex="0" aria-pressed="${sel.has(m.store)}"><div class="sn-mh"><i>${sel.has(m.store) ? "✓" : ""}</i><b>${esc(m.store)}</b><span>${m.L.length}건${m.plt ? ` · ${m.plt}PLT` : ""}</span></div>
           <ul>${m.L.map(x => `<li><span class="sn-d">${shortDate(x.date)}${x.slot ? " " + esc(x.slot) : ""}</span><span class="tag">${x.kind}</span> ${esc(x.from || "")}${x.plt ? ` <b>${x.plt}PLT</b>` : ""}${x.what ? ` <span class="muted">· ${esc(x.what)}</span>` : ""}</li>`).join("")}</ul></div>`).join("")}
         <p class="hint" style="margin:6px 0 0">사진 요청을 보내면 매장마다 <b>어느 날짜 · 어느 출고 건</b>인지 글 아래에 붙어 갑니다.</p></div>` : `<p class="hint" style="margin-top:0">어제 · 오늘 ${coldOnly() ? "신선(콜드체인 출고 · 쿠팡 신선센터 직출) " : ""}출고 건 중 입고사진이 안 온 매장은 없습니다.</p>`}
@@ -7974,6 +7975,21 @@ Object.assign(Center, {
   async shipList() { if (!LIVE) return (Demo.load().shipFiles || []).slice().reverse(); const c = await liveClient(); return unwrap(await c.rpc("ship_file_list", { p_name: this.name, p_pin: this.pin })) || []; },
   async shipDel(id) { if (!LIVE) { const db = Demo.load(); db.shipFiles = (db.shipFiles || []).filter(o => o.id !== id); Demo.save(); return; } const c = await liveClient(); unwrap(await c.rpc("ship_file_del", { p_name: this.name, p_pin: this.pin, p_id: id })); },
 });
+// b147: 출고내역서를 올리면 오늘 센터 출고(진천 · 이천 · 본사차량)를 출고요청으로 자동 등록 — 센터 · 매장 목록에 보이게.
+//  같은 날 · 같은 출발 센터 · 같은 매장(본사차량 따로) 요청이 이미 있으면 건너뜀. 기사 · 운임은 본사배차내역에서 나중에 채워짐
+async function shipAutoReq(P, defCenter) {
+  const t = today(), M = shipMerge([{ id: 0, center: defCenter, kind: P.kind, days: P.days, summary: { rows: P.rows }, uploaded_at: "" }]).filter(x => x.way === "센터" && x.date === t && x.store && !/하차지 없음/.test(x.store));
+  const G = {}; M.forEach(x => { const bonsa = /본사\s*차량/.test(x.route || ""), k = x.center + "|" + x.store + "|" + (bonsa ? 1 : 0), g = G[k] ||= { center: x.center, store: x.store, bonsa, plt: 0, cats: {} }; g.plt += x.qty; g.cats[x.cat] = (g.cats[x.cat] || 0) + x.qty; });
+  const have = (CT.all || CT.rows || []).filter(d => d.run_date === t && d.type === "center" && d.status !== "canceled");
+  let n = 0;
+  for (const g of Object.values(G)) {
+    if (!(g.plt > 0) || have.some(d => d.from_place === g.center && scKey(d.to_place) === scKey(g.store) && /본사\s*차량/.test(d.cargo_note || "") === g.bonsa)) continue;
+    await Center.request({ run_date: t, plt_qty: Math.round(g.plt * 10) / 10, temp: "상온", from_place: g.center, to_place: g.store, requested_by: `${Center.name} 출고내역서`,
+      cargo_note: `출고내역서${g.bonsa ? " · 본사차량" : ""} · ` + Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" ") });
+    n++;
+  }
+  return n;
+}
 // 날짜마다 센터별로 가장 나중에 올린 파일 값만(같은 달 파일을 매일 다시 올려도 두 번 세지 않음) → 센터끼리는 더함
 function shipMerge(files) {
   const pick = {}; files.slice().sort((a, b) => String(a.uploaded_at).localeCompare(String(b.uploaded_at))).forEach(f => (f.days || []).forEach(d => { pick[f.center + "|" + f.kind + "|" + d] = f.id; }));
@@ -8026,6 +8042,7 @@ async function openShipOut() {
       $("#sh-go", pre).onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "올리는 중…";
         try { await Center.shipAdd({ center: ctr, file: f.name, kind: P.kind, days: P.days, summary: { rows: P.rows, routes: P.routes, sheets: P.sheetCount }, data: shipB64(buf), by: CT.me || "" });
           let pl = ""; if (P.kind === "center" && (ctr === Center.name || Center.hub) && P.plts.length) { try { const z = await shipPltSync(P.plts, ctr); pl = ` 출고 PLT 목록에 ${z.add}개 자동 등록${z.del ? ` · 파일에서 빠진 ${z.del}개 정리` : ""}(사진 안 올려도 됨).`; } catch (er) { pl = ` 출고 PLT 목록 자동 등록 실패: ${esc(er.message)}`; } }
+          if (P.kind === "center" && (ctr === Center.name || Center.hub)) { try { const nr = await shipAutoReq(P, ctr); if (nr) { pl += ` 오늘 출고요청 ${nr}건 자동 등록.`; try { centerLoad(true); } catch (_) {} } } catch (er) { pl += ` 출고요청 자동 등록 실패: ${esc(er.message)}`; } }
           SUMC.ship = null; pre.innerHTML = `<div class="ok-box">✓ ${esc(f.name)} 올림 — ${P.days.length}일치 · ${won(tot)} PLT. 본사 킹콩 사이트에 반영됩니다.${pl}</div>`; toast("센터 출고내역서를 올렸습니다"); SHIP_ST.tab = "view"; load(); }
         catch (er) { toast(er.message); b.disabled = false; b.textContent = "올리기"; } };
     } catch (er) { pre.innerHTML = `<div class="warn-box">${esc(er.message)}</div>`; }
