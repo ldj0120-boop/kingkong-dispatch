@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "149";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "150";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1312,6 +1312,18 @@ function viewNew(v) {
 
 // ---------------- 통합 대장 — 고정 필터칩 · 표/보드 · Shift 범위 선택 · 일괄 작업줄 ----------------
 // 날짜칩(오늘 · 내일 · 이번 주)은 기준 월과 상관없이 받아 둔 전체(앞뒤 달 포함)에서 찾는다
+// b150: 신선(냉장 · 냉동) 차량 구분 — 차량 종류(냉동탑 · 냉장윙 …) · 시트 PLT 칸('냉장') · 특이사항으로 판단.
+//   표시가 없는데 구간이 신선 쪽(콜드체인 · 컬리 · 신선센터 · 배민 · NIC 등)이면 '신선?(표시 없음)' — 시트에 차량 종류를 적어 달라고 요청할 대상
+const FRESH_LANE_RE = /콜드|컬리|신선|배민|냉장|냉동|NIC|조르다|송파센터|부천센터/;
+function coldOf(d) { if (!d) return ""; const s = [d.vehicle_body, d.temp, d.cargo_note].filter(Boolean).join(" ");
+  if (/냉동/.test(s)) return "fz"; if (/냉장|콜드|신선|칠드/.test(s)) return "rf";
+  return d.type !== "delivery" && !d.tote && FRESH_LANE_RE.test(`${d.from_place || ""} ${d.to_place || ""}`) ? "guess" : ""; }
+const coldTag = d => { const k = coldOf(d); return k === "fz" ? ' <span class="cold fz" title="냉동 차량">❄ 냉동</span>' : k === "rf" ? ' <span class="cold rf" title="냉장 차량">🧊 냉장</span>' : k === "guess" ? ' <span class="cold gs" title="신선 구간인데 시트에 냉장 · 냉동 표시가 없음 — 차량 종류 확인 필요">❔ 신선?</span>' : ""; };
+function coldSumHtml(L, flag) {
+  const k = { fz: [], rf: [], guess: [] }; L.forEach(d => { const c = coldOf(d); if (k[c]) k[c].push(d); });
+  const amt = A => A.reduce((a, d) => a + (d.base_fare ? billed(d) : 0), 0), one = (lab, A) => `${lab} <b>${A.length}</b>건 · ${won(amt(A))}원`;
+  return `<p class="cold-sum">${one("❄ 냉동", k.fz)} &nbsp;·&nbsp; ${one("🧊 냉장", k.rf)} &nbsp;·&nbsp; <span class="cold gs">${one("❔ 신선인데 표시 없음", k.guess)}</span> <button type="button" class="fchip" data-fk="flag" data-fv="${flag === "coldx" ? "cold" : "coldx"}" aria-pressed="${flag === "coldx"}">${flag === "coldx" ? "신선 전체 보기" : "표시 없는 것만"}</button><br><span class="muted">표시 없음 = 구간이 콜드체인 · 컬리 · 신선센터 등인데 시트에 냉장 · 냉동(차량 종류 · PLT 칸)이 안 적힌 건 — 센터 · 더한물류에 차량 종류 기입 요청 대상</span></p>`;
+}
 function filtered() {
   const f = S.filter, t = today();
   const wide = f.flag === "question" || f.flag === "late" || f.flag === "ids" || f.day || f.date;
@@ -1321,6 +1333,8 @@ function filtered() {
     if (f.day === "tomorrow" && d.run_date !== addDays(t, 1)) return false;
     if (f.day === "week" && !(d.run_date >= t && d.run_date <= addDays(t, 6))) return false;
     if (f.type && d.type !== f.type) return false;
+    if (f.flag === "cold" && !coldOf(d)) return false;
+    if (f.flag === "coldx" && coldOf(d) !== "guess") return false;
     if (f.status && d.status !== f.status) return false;
     if (f.place && d.from_place !== f.place && d.to_place !== f.place) return false;
     if (f.vendor && (f.vendor === "none" ? d.vendor_id : d.vendor_id !== f.vendor)) return false;
@@ -1351,20 +1365,21 @@ function filtered() {
 S.sel = new Set(); S.view = "table"; S.hideCanceled = false;
 function viewLedger(v) {
   const f = S.filter;
-  const flagNames = { waiting: "배차 대기(오늘·내일)", unassigned: "미배차 전체", nofare: "금액 미입력", over: "운임표 초과", vendor: "업체 직접 등록", trouble: "취소 · 회차", store: "매장 요청", question: "질문 있는 건", qwait: "답변 대기", uncheck: "확인 대기", sheetonly: "시트에만 있음", apponly: "앱에만 있음", matched: "시트 · 앱 일치", late: "지연 · 미배차", latereg: "사후 등록", ids: "물류비 대상 건" };
+  const flagNames = { waiting: "배차 대기(오늘·내일)", unassigned: "미배차 전체", nofare: "금액 미입력", over: "운임표 초과", vendor: "업체 직접 등록", trouble: "취소 · 회차", store: "매장 요청", question: "질문 있는 건", cold: "신선(냉장 · 냉동)", coldx: "신선인데 표시 없음", qwait: "답변 대기", uncheck: "확인 대기", sheetonly: "시트에만 있음", apponly: "앱에만 있음", matched: "시트 · 앱 일치", late: "지연 · 미배차", latereg: "사후 등록", ids: "물류비 대상 건" };
   const chip = (key, val, label, extra = "") => `<button type="button" class="fchip ${extra}" data-fk="${key}" data-fv="${val}" aria-pressed="${(f[key] || "") === val && val !== ""}">${label}</button>`;
   const places = [...new Set(S.rowsAll.flatMap(d => [d.from_place, d.type === "delivery" ? null : d.to_place]).filter(p => p && S.refs.places.some(x => x.name === p && x.kind === "매장")))].sort();
   v.innerHTML = `<div class="grid">
     <div class="card fbar">
       <div class="frow"><span class="flab">날짜</span>${chip("day", "today", "오늘")}${chip("day", "tomorrow", "내일")}${chip("day", "week", "7일")}${chip("day", "", `${+S.month.slice(5)}월 전체`, f.day ? "" : "on")}
-        <span class="fsep"></span><span class="flab">상태</span>${chip("flag", "unassigned", "미배차")}${chip("flag", "qwait", "답변 대기")}${chip("flag", "trouble", "취소·회차")}${chip("flag", "mine", "내 요청")}${chip("flag", "store", "센터·매장 요청")}${chip("flag", "nofare", "금액 미입력")}${chip("flag", "uncheck", "확인 대기")}
-        ${f.flag && !["unassigned", "qwait", "trouble", "store", "mine", "nofare", "uncheck"].includes(f.flag) ? `<button class="fchip" aria-pressed="true" id="f-clear">✕ ${flagNames[f.flag]}${f.date ? " · " + dLabel(f.date) : ""}</button>` : ""}</div>
+        <span class="fsep"></span><span class="flab">상태</span>${chip("flag", "unassigned", "미배차")}${chip("flag", "qwait", "답변 대기")}${chip("flag", "trouble", "취소·회차")}${chip("flag", "mine", "내 요청")}${chip("flag", "store", "센터·매장 요청")}${chip("flag", "nofare", "금액 미입력")}${chip("flag", "uncheck", "확인 대기")}${chip("flag", "cold", "❄ 신선(냉장·냉동)")}
+        ${f.flag && !["unassigned", "qwait", "trouble", "store", "mine", "nofare", "uncheck", "cold"].includes(f.flag) ? `<button class="fchip" aria-pressed="true" id="f-clear">✕ ${flagNames[f.flag]}${f.date ? " · " + dLabel(f.date) : ""}</button>` : ""}</div>
       <div class="frow">${f.type && f.type !== S.chan ? `<button type="button" class="fchip" aria-pressed="true" data-fk="type" data-fv="">✕ 유형 ${esc(TYPES[f.type]?.short || f.type)}</button><span class="fsep"></span>` : ""}<select id="f-st" aria-label="상태"><option value="">상태 전체</option>${Object.entries(STATUS).map(([k, x]) => `<option value="${k}" ${f.status === k ? "selected" : ""}>${x}</option>`).join("")}</select>
         <select id="f-org" aria-label="발주처"><option value="">발주처 전체</option>${ORDERERS.map(o => `<option ${f.org === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>
         <select id="f-pl" aria-label="매장"><option value="">매장 전체</option>${places.map(p => `<option ${f.place === p ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
         <input id="f-q" type="search" value="${esc(f.q || "")}" placeholder="검색: #번호 · 지점 · 기사 · 차량 · 고객 · 그룹넘버" aria-label="검색">
         <span class="sp"></span><div class="seg2" role="group" aria-label="보기"><button data-view="table" aria-pressed="${S.view === "table"}">표</button><button data-view="board" aria-pressed="${S.view === "board"}">보드</button></div>
         <button class="btn sm" id="f-reset">필터 초기화</button><button class="btn sm primary" id="f-xlsx" title="구글시트(킹콩_쿠팡배차내역)와 같은 양식">엑셀(시트 양식)</button><button class="btn sm" id="f-csv">CSV</button></div>
+      ${f.flag === "cold" || f.flag === "coldx" ? coldSumHtml(filtered(), f.flag) : ""}
     </div>
     <div id="tbl"></div>
   </div>
@@ -1388,7 +1403,7 @@ function viewLedger(v) {
       <tbody>${L.map((d, i) => { const df = d.rate_fare && d.base_fare ? billed(d) - d.rate_fare : null; return `<tr data-id="${d.id}" data-i="${i}" class="${S.sel.has(d.id) ? "sel" : ""} st-${d.status}">
         <td class="ckc"><input type="checkbox" class="ck" value="${d.id}" ${S.sel.has(d.id) ? "checked" : ""} aria-label="선택"></td>
         <td class="num">${dLabel(d.run_date)}${d.time_slot ? ` <span class="muted">${esc(d.time_slot)}</span>` : ""}</td><td>${typeTag(d.type)}</td><td>${stTag(d.status)}${d.origin === "vendor" ? '<span class="flag">업체 등록</span>' : d.origin === "store" ? `<span class="flag st-flag">${esc(d.orderer || "매장")} 요청</span>` : d.origin === "sheet" ? '<span class="flag sh-flag" title="구글시트에서 1시간마다 가져온 줄 — 시트에서 고치세요">시트</span>' : ""}${evBadges(d)}</td>
-        <td>${esc(d.from_place)}${d.orderer && d.orderer !== "킹콩본사" && d.origin !== "store" ? `<div class="kmeta">발주 ${esc(d.orderer)}</div>` : ""}</td><td>${esc(d.type === "delivery" ? (d.delivery?.address || "고객") : d.to_place)}</td><td class="r num">${d.plt_qty ?? ""}${d.temp && d.temp !== "상온" ? ` <span class="muted">${esc(d.temp)}</span>` : ""}${shqTag(d, 1)}</td>
+        <td>${esc(d.from_place)}${d.orderer && d.orderer !== "킹콩본사" && d.origin !== "store" ? `<div class="kmeta">발주 ${esc(d.orderer)}</div>` : ""}</td><td>${esc(d.type === "delivery" ? (d.delivery?.address || "고객") : d.to_place)}</td><td class="r num">${d.plt_qty ?? ""}${coldTag(d) || (d.temp && d.temp !== "상온" ? ` <span class="muted">${esc(d.temp)}</span>` : "")}${shqTag(d, 1)}</td>
         <td>${esc(d.driver_name || "")}</td><td class="num">${esc(d.vehicle_no || "")}</td><td class="r num">${d.vehicle_ton ?? ""}${d.vehicle_body ? `<span class="muted"> ${esc(d.vehicle_body)}</span>` : ""}</td>
         <td class="r num">${won(d.base_fare)}</td><td class="r num">${d.extra_fare ? won(d.extra_fare) : ""}</td><td class="r num"><b>${d.base_fare ? won(billed(d)) : ""}</b></td>
         <td class="r num ${df > 0 ? "diff-up" : ""}">${df == null ? "" : (df > 0 ? "▲" : df < 0 ? "▼" : "") + won(Math.abs(df))}</td><td class="memo" onclick="event.stopPropagation()"><div class="memo-in">${qBadge(d)}<span class="muted">${esc((d.comments || []).slice(-1)[0]?.body || d.extra_reason || d.cargo_note || d.delivery?.product || "")}</span></div><button class="btn sm ghost ask" data-ask="${d.id}" title="이 건에 대해 더한물류에 질문">질문</button></td>
@@ -5896,7 +5911,7 @@ function centerDesk() {
   const last = d => (d.events || []).filter(e => TROUBLE.includes(e.kind) || e.kind === "change").slice(-1)[0];
   const row = d => { const e = last(d); return `<tr data-id="${d.id}" class="st-${d.status}${isMine(d) ? " mine-row" : ""}">
     <td>${dLabel(d.run_date)}${d.run_date === t ? ' <b class="today">오늘</b>' : ""}<div class="kmeta">${esc(d.time_slot || "")}</div></td><td>${typeTag(d.type)}</td>
-    <td class="rt"><b>${esc(d.from_place)} → ${esc(d.to_place)}</b>${pickupHtml(d, true)}<div class="kmeta">${[d.plt_qty != null ? d.plt_qty + "PLT" : "", d.temp && d.temp !== "상온" ? esc(d.temp) : "", d.group_no ? "그룹 " + esc(d.group_no) : "", esc(d.cargo_note || "")].filter(Boolean).join(" · ")} ${shqTag(d)}${evBadges(d)}</div></td>
+    <td class="rt"><b>${esc(d.from_place)} → ${esc(d.to_place)}</b>${pickupHtml(d, true)}<div class="kmeta">${[d.plt_qty != null ? d.plt_qty + "PLT" : "", d.temp && d.temp !== "상온" ? esc(d.temp) : "", d.group_no ? "그룹 " + esc(d.group_no) : "", esc(d.cargo_note || "")].filter(Boolean).join(" · ")}${coldTag(d)} ${shqTag(d)}${evBadges(d)}</div></td>
     <td>${isMine(d) ? '<span class="flag mine-flag">내 요청</span>' : esc(d.orderer || "")}<div class="kmeta">${esc(d.requested_by || "")}</div></td>
     <td>${stTag(d.status)}</td><td>${esc(d.driver_name || "")}</td><td>${d.driver_phone ? `<a href="tel:${esc(d.driver_phone)}">${esc(d.driver_phone)}</a>` : ""}</td>
     <td>${esc(d.vehicle_no || "")}</td><td>${d.vehicle_ton ? d.vehicle_ton + "톤" : ""}<div class="kmeta">${esc(d.vehicle_body || "")}</div></td>
@@ -5942,6 +5957,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 150, who: ["admin", "center"], t: "신선(냉장 · 냉동) 차량 구분 — 통합 대장 [❄ 신선] 필터 · 줄마다 ❄ 냉동 / 🧊 냉장 표시 · 신선 구간인데 시트에 표시 없는 건은 ❔ 신선?(합계 · 금액 함께)" },
   { b: 149, who: ["center", "admin"], t: "출고내역서 자동 등록: 본사차량 출고는 배차 요청을 만들지 않음(더한물류 운행이 아니라 대장에 안 쌓이게) · 본사배차내역 시트 줄과 앱 요청은 매장명 표기가 달라도(시그니처용인점=용인점, 충주=충주점, 서귀포점=제주서귀포점) 한 줄로 합쳐짐" },
   { b: 148, who: ["center", "admin"], t: "진천 · 이천 · 방도리 · 도척센터 → 매장 배차는 종류를 '센터→매장'으로 자동 보정(쿠팡 출고로 잘못 골라도) — 본사배차내역 시트에서 오는 줄도 같은 규칙" },
   { b: 147, who: ["center", "admin"], t: "출고내역서를 올리면 오늘 센터 출고(진천센터 · 이천센터 · 본사차량)가 출고요청으로 자동 등록 — 이미 있는 요청은 건너뜀. 매장에 알림의 '사진 안 온 출고'는 FC 직출만(센터 부분출고 제외)" },

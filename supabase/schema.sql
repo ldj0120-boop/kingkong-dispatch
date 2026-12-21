@@ -4950,3 +4950,6 @@ create or replace function plt_hub_ok(p_name text, p_center text) returns boolea
 --  plt_out_delete / plt_out_slip / plt_out_photo / plt_out_list: (p_kind <> 'center' or center = p_name) → (p_kind <> 'center' or plt_hub_ok(p_name, center))
 --  store_ship_data: 출발 센터 = 출고 구분 칸(x->>3)에 '이천센터' / '진천센터'가 있으면 그 센터, 없으면 파일 센터
 --    r as (select case when x->>3 ~ '이천센터' then '이천센터' when x->>3 ~ '진천센터' then '진천센터' else f.center end center, f.d, x->>4 cat, ...
+
+-- b150 (live 적용됨): sheet_upsert — 냉장 · 냉동 · 차량 종류만 바뀐 줄도 반영(바뀜 비교에 temp · vehicle_body · vehicle_ton 추가)
+--   and row(..., status, sheet_key, temp, vehicle_body, vehicle_ton) is distinct from row(..., x->>'key', coalesce(nullif(x->>'temp',''), temp), coalesce(nullif(x->>'vehicle_body',''), vehicle_body), coalesce(nullif(x->>'vehicle_ton','')::numeric, vehicle_ton))
