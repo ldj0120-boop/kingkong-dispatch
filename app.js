@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "150";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "151";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1317,6 +1317,7 @@ function viewNew(v) {
 const FRESH_LANE_RE = /콜드|컬리|신선|배민|냉장|냉동|NIC|조르다|송파센터|부천센터/;
 function coldOf(d) { if (!d) return ""; const s = [d.vehicle_body, d.temp, d.cargo_note].filter(Boolean).join(" ");
   if (/냉동/.test(s)) return "fz"; if (/냉장|콜드|신선|칠드/.test(s)) return "rf";
+  if (/상온/.test(d.cargo_note || "")) return "";   // b151: 시트 온도 칸에 '상온'(일반 차량)이라고 고른 건 신선 아님
   return d.type !== "delivery" && !d.tote && FRESH_LANE_RE.test(`${d.from_place || ""} ${d.to_place || ""}`) ? "guess" : ""; }
 const coldTag = d => { const k = coldOf(d); return k === "fz" ? ' <span class="cold fz" title="냉동 차량">❄ 냉동</span>' : k === "rf" ? ' <span class="cold rf" title="냉장 차량">🧊 냉장</span>' : k === "guess" ? ' <span class="cold gs" title="신선 구간인데 시트에 냉장 · 냉동 표시가 없음 — 차량 종류 확인 필요">❔ 신선?</span>' : ""; };
 function coldSumHtml(L, flag) {
@@ -5957,6 +5958,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 151, who: ["admin", "center"], t: "본사배차내역 시트에 '온도' 칸(상온 · 냉장 · 냉동 중 하나만 고름) — 냉장 · 냉동은 ❄ / 🧊 표시, 상온은 일반 차량으로 봄(❔ 신선? 에서 빠짐)" },
   { b: 150, who: ["admin", "center"], t: "신선(냉장 · 냉동) 차량 구분 — 통합 대장 [❄ 신선] 필터 · 줄마다 ❄ 냉동 / 🧊 냉장 표시 · 신선 구간인데 시트에 표시 없는 건은 ❔ 신선?(합계 · 금액 함께)" },
   { b: 149, who: ["center", "admin"], t: "출고내역서 자동 등록: 본사차량 출고는 배차 요청을 만들지 않음(더한물류 운행이 아니라 대장에 안 쌓이게) · 본사배차내역 시트 줄과 앱 요청은 매장명 표기가 달라도(시그니처용인점=용인점, 충주=충주점, 서귀포점=제주서귀포점) 한 줄로 합쳐짐" },
   { b: 148, who: ["center", "admin"], t: "진천 · 이천 · 방도리 · 도척센터 → 매장 배차는 종류를 '센터→매장'으로 자동 보정(쿠팡 출고로 잘못 골라도) — 본사배차내역 시트에서 오는 줄도 같은 규칙" },

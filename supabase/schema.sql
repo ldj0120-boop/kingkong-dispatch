@@ -4953,3 +4953,7 @@ create or replace function plt_hub_ok(p_name text, p_center text) returns boolea
 
 -- b150 (live 적용됨): sheet_upsert — 냉장 · 냉동 · 차량 종류만 바뀐 줄도 반영(바뀜 비교에 temp · vehicle_body · vehicle_ton 추가)
 --   and row(..., status, sheet_key, temp, vehicle_body, vehicle_ton) is distinct from row(..., x->>'key', coalesce(nullif(x->>'temp',''), temp), coalesce(nullif(x->>'vehicle_body',''), vehicle_body), coalesce(nullif(x->>'vehicle_ton','')::numeric, vehicle_ton))
+
+-- b151 (live 적용됨): sheet_upsert — 바뀜 비교에 cargo_note 추가(시트 온도 칸 '상온'만 바뀐 줄도 반영)
+--   cargo_note = coalesce(nullif(x->>'note',''), cargo_note)
+--   시트 쪽: google-apps-script 온도칸설치() — 반기 · 양식 탭 '온도' 칸(상온 · 냉장 · 냉동만), 빈 칸 빨강 · 신선 구간 상온 노랑
