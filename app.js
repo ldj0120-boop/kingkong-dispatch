@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "147";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "148";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -358,7 +358,9 @@ const Admin = {
     return out;
   },
   async save(d, actor) {
-    const row = { ...d }; const del = row.delivery; delete row.delivery; delete row.rate_fare; delete row.billed_amount; delete row.settle_month; delete row.events; delete row._dup;
+    const row = { ...d }; const del = row.delivery;
+    // b148: 우리 창고(진천 · 이천 · 방도리 · 도척) → 매장 운행을 '쿠팡 출고'로 고른 실수 자동 보정(12/16 이천센터 출고 6건이 쿠팡 출고로 들어가 킹콩 사이트 출고 검증에서 빠졌음)
+    if (row.type === "coupang" && /^(진천|이천|방도리|도척)\s*센[터타]/.test(String(row.from_place || "").trim()) && !/센터|센타|공산|저온|콜드/.test(String(row.to_place || ""))) row.type = "center"; delete row.delivery; delete row.rate_fare; delete row.billed_amount; delete row.settle_month; delete row.events; delete row._dup;
     if (!LIVE) {
       const db = Demo.load();
       FARE_KEYS.forEach(k => { if (row.id) delete row[k]; else row[k] = k === "extra_fare" ? 0 : null; });   // 금액은 더한물류만
@@ -5940,6 +5942,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 148, who: ["center", "admin"], t: "진천 · 이천 · 방도리 · 도척센터 → 매장 배차는 종류를 '센터→매장'으로 자동 보정(쿠팡 출고로 잘못 골라도) — 본사배차내역 시트에서 오는 줄도 같은 규칙" },
   { b: 147, who: ["center", "admin"], t: "출고내역서를 올리면 오늘 센터 출고(진천센터 · 이천센터 · 본사차량)가 출고요청으로 자동 등록 — 이미 있는 요청은 건너뜀. 매장에 알림의 '사진 안 온 출고'는 FC 직출만(센터 부분출고 제외)" },
   { b: 146, who: ["center", "admin", "store"], t: "센터 출고내역서: 블록의 출고 구분(진천센터출고 · 이천센터출고 · 본사차량)으로 출발 센터를 나눔 — 출고 PLT 목록에 [이천센터] 매장으로 따로 · 본사차량은 REMARKS에 [본사차량] · 매장 출고 카드도 센터별. 파일은 한 번만 올리면 됨" },
   { b: 145, who: ["store", "center", "admin"], t: "매장 첫 화면에 '📦 진천센터 출고 · N PLT'(센터 출고내역서 기준 · 카테고리별) — 누르면 PLT 번호 목록. 입고 사진 PLT 수 기본값도 출고내역서 수량으로" },

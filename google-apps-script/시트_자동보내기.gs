@@ -88,6 +88,10 @@ function d_(x) {   // 날짜 칸 → 'yyyy-MM-dd'  (날짜 형식 · '2024년 11
 }
 function n_(x) { if (typeof x === 'number') return x; const s = String(x || '').replace(/[^\d.-]/g, ''); return s ? +s : null; }
 function s_(x) { return String(x == null ? '' : x).trim(); }
+// b148: 우리 창고(진천 · 이천 · 방도리 · 도척) → 매장 운행은 '센터→매장'(center). 예전엔 본사배차내역 줄이 전부 'coupang'으로 들어가
+//   ① 진천센터가 앱에서 낸 출고 요청(center)과 짝이 안 맞아 같은 운행이 두 줄로 생기고 ② 킹콩 사이트 출고 검증에서 빠졌음
+const OUR_CENTER_ = /^(진천|이천|방도리|도척)\s*센[터타]/;
+function type_(from, to, dflt) { return (OUR_CENTER_.test(String(from || '').trim()) && !/센터|센타|공산|저온|콜드/.test(String(to || ''))) ? 'center' : dflt; }
 function idx_(head, name, from) { const names = [].concat(name); for (let i = from || 0; i < head.length; i++) if (names.indexOf(s_(head[i]).replace(/\s/g, '')) >= 0) return i; return -1; }
 const PLATE = /^[가-힣]{0,2}\d{2,3}[가-힣]\d{4}$/;
 function ton_(x) { if (typeof x === 'number') return { ton: x, body: '' }; const s = s_(x); const m = s.match(/(\d+(?:\.\d+)?)\s*(톤|T)?/i); return { ton: m ? +m[1] : null, body: s.replace(/(\d+(?:\.\d+)?)\s*(톤|T)?/i, '').trim() }; }
@@ -110,7 +114,7 @@ function parseRun_(v, cfg, tab, today) {
     const blank = !drv && n_(r[c.base]) == null && run < today;   // 기사 · 운임이 빈 지난 줄 → 더한물류가 입력할 '배차 요청'으로
     const t = ton_(r[c.ton]), base = n_(r[c.base]), extra = (n_(r[c.extra]) || 0) + (c.wait >= 0 ? (n_(r[c.wait]) || 0) : 0);
     const no = uniqNo_(seen, c.no >= 0 && s_(r[c.no]) ? s_(r[c.no]) : 'r' + (i + 1), tab);
-    out.push({ key: cfg.source + ':' + tab + ':' + no, type: 'coupang', vendor: cfg.vendor, run_date: run, from_place: from, to_place: to,
+    out.push({ key: cfg.source + ':' + tab + ':' + no, type: type_(from, to, 'coupang'), vendor: cfg.vendor, run_date: run, from_place: from, to_place: to,
       plt_qty: n_(r[c.plt]), temp: /냉장/.test(s_(r[c.plt])) ? '냉장' : '', driver_name: drv, vehicle_no: car.replace(/\s/g, ''), vehicle_ton: t.ton, vehicle_body: t.body,
       base_fare: base, extra_fare: extra || null, extra_reason: s_(c.reason >= 0 ? r[c.reason] : '') || s_(c.note >= 0 ? r[c.note] : ''),
       return_date: c.rdate >= 0 ? d_(r[c.rdate]) : '', return_from: c.rfrom >= 0 ? s_(r[c.rfrom]) : '', return_driver: c.rdrv >= 0 ? s_(r[c.rdrv]) : '', return_fare: c.rfare >= 0 && (d_(r[c.rdate]) || s_(r[c.rfrom]) || s_(r[c.rdrv])) ? n_(r[c.rfare]) : null,   // 회차 구역 아래 합계 칸(예: V29 47,125,047)을 그 줄 회차금액으로 읽지 않게 — 회차일 · 상차지 · 기사가 있는 줄만
@@ -271,7 +275,7 @@ function 본사연간보내기() {
     let drv = s_(r[c.drv]); if (drv === '0') drv = '';
     const t = ton_(r[c.ton]), base = n_(r[c.amt]), pl = s_(r[c.plt]);
     const no = uniqNo_(seen, s_(r[c.no]) || ('r' + (i + 1)), '2026년');
-    out.push({ key: '본사배차내역:2026년:' + no, type: 'coupang', vendor: '더한물류', run_date: run, from_place: from, to_place: to,
+    out.push({ key: '본사배차내역:2026년:' + no, type: type_(from, to, 'coupang'), vendor: '더한물류', run_date: run, from_place: from, to_place: to,
       plt_qty: n_(r[c.plt]), temp: /냉동/.test(pl) ? '냉동' : /냉장/.test(pl) ? '냉장' : '', driver_name: drv, vehicle_no: s_(r[c.car]).replace(/\s/g, ''), vehicle_ton: t.ton, vehicle_body: t.body,
       base_fare: base, extra_fare: null, extra_reason: '', return_date: '', return_from: '', return_driver: '', return_fare: null, status: status_(run, today, drv, base), note: '' });
   }
