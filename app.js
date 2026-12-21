@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "148";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "149";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5942,6 +5942,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 149, who: ["center", "admin"], t: "출고내역서 자동 등록: 본사차량 출고는 배차 요청을 만들지 않음(더한물류 운행이 아니라 대장에 안 쌓이게) · 본사배차내역 시트 줄과 앱 요청은 매장명 표기가 달라도(시그니처용인점=용인점, 충주=충주점, 서귀포점=제주서귀포점) 한 줄로 합쳐짐" },
   { b: 148, who: ["center", "admin"], t: "진천 · 이천 · 방도리 · 도척센터 → 매장 배차는 종류를 '센터→매장'으로 자동 보정(쿠팡 출고로 잘못 골라도) — 본사배차내역 시트에서 오는 줄도 같은 규칙" },
   { b: 147, who: ["center", "admin"], t: "출고내역서를 올리면 오늘 센터 출고(진천센터 · 이천센터 · 본사차량)가 출고요청으로 자동 등록 — 이미 있는 요청은 건너뜀. 매장에 알림의 '사진 안 온 출고'는 FC 직출만(센터 부분출고 제외)" },
   { b: 146, who: ["center", "admin", "store"], t: "센터 출고내역서: 블록의 출고 구분(진천센터출고 · 이천센터출고 · 본사차량)으로 출발 센터를 나눔 — 출고 PLT 목록에 [이천센터] 매장으로 따로 · 본사차량은 REMARKS에 [본사차량] · 매장 출고 카드도 센터별. 파일은 한 번만 올리면 됨" },
@@ -7986,6 +7987,7 @@ async function shipAutoReq(P, defCenter) {
   const have = (CT.all || CT.rows || []).filter(d => d.run_date === t && d.type === "center" && d.status !== "canceled");
   let n = 0;
   for (const g of Object.values(G)) {
+    if (g.bonsa) continue;   // b149: 본사차량 출고는 더한물류 배차가 없음(사용자 확인) → 배차 요청을 만들지 않음. 매장 화면 '진천센터 출고'는 출고내역서에서 따로 보여 줌
     if (!(g.plt > 0) || have.some(d => d.from_place === g.center && scKey(d.to_place) === scKey(g.store) && /본사\s*차량/.test(d.cargo_note || "") === g.bonsa)) continue;
     await Center.request({ run_date: t, plt_qty: Math.round(g.plt * 10) / 10, temp: "상온", from_place: g.center, to_place: g.store, requested_by: `${Center.name} 출고내역서`,
       cargo_note: `출고내역서${g.bonsa ? " · 본사차량" : ""} · ` + Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" ") });
