@@ -27,7 +27,7 @@ const SHEETS = [
   { id: '1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM', source: '본사배차내역',   kind: 'coupang',  vendor: '더한물류', phase: 1 },   // b142: 진천센터 출고 · 매장 간 · 콜드체인 등(반기 탭만)
 ];
 // 숨긴 탭도 읽습니다(getSheets 는 숨김 탭 포함). 열 이름으로 찾아서 운행일 · 구간 · 차량 · 상태 · 금액 · 비고 칸에 맞춥니다
-const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업|운임표|전월대비|^\s*\d{4}\s*년/;
+const SKIP_TABS = /양식|단가|복사용|이전자료|요약|집계|수정전|사본|백업|운임표|전월대비|전체|^\s*\d{4}\s*년/;   // b152: '2026 전체' 같은 연간 모음 탭(반기 · 월 탭과 겹침) 제외
 const TZ = 'Asia/Seoul';
 
 // ▶실행은 이 함수로(맨 위 = 기본 선택). 시트 3개 + 낙찰건 + 앱요청을 지금 한 번 보냄
@@ -64,11 +64,16 @@ function sendSheet_(cfg, since, today, days) {
     const ss = SpreadsheetApp.openById(cfg.id); const rows = [];
     ss.getSheets().forEach(sh => {
       if (SKIP_TABS.test(sh.getName()) && days < 100000) return;
-      if (/양식|단가|복사용|수정전|사본|백업|운임표|전월대비|^\s*\d{4}\s*년/.test(sh.getName())) return;   // b142: 본사배차내역의 '2026년' 전체 탭은 반기 탭과 겹쳐서 제외
+      if (/양식|단가|복사용|수정전|사본|백업|운임표|전월대비|전체|^\s*\d{4}\s*년/.test(sh.getName())) return;   // b142: 본사배차내역의 '2026년' 전체 탭은 반기 탭과 겹쳐서 제외
       const v = sh.getDataRange().getValues();
       const parsed = cfg.kind === 'delivery' ? parseDelivery_(v, cfg, sh.getName(), today) : parseRun_(v, cfg, sh.getName(), today);
       parsed.forEach(r => { if (r.run_date >= since) rows.push(r); });
     });
+    if (!rows.length) {   // b152: 보낼 줄이 없어도(예: 경산 시트에 이번 달 탭 없음) '확인함' 시각은 남김 — 사이트 '시트 동기화 멈춤' 헛경보 방지
+      const res = UrlFetchApp.fetch(ENDPOINT, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY }, payload: JSON.stringify({ p_token: TOKEN, p_source: cfg.source, p_rows: [] }) });
+      console.log(cfg.source, '보낼 줄 없음 →', res.getResponseCode(), res.getContentText().slice(0, 200)); return;
+    }
     for (let k = 0; k < rows.length; k += 500) {   // 500줄씩 나눠 보냄
       const res = UrlFetchApp.fetch(ENDPOINT, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { apikey: ANON_KEY, Authorization: 'Bearer ' + ANON_KEY }, payload: JSON.stringify({ p_token: TOKEN, p_source: cfg.source, p_rows: rows.slice(k, k + 500) }) });

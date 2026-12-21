@@ -4957,3 +4957,6 @@ create or replace function plt_hub_ok(p_name text, p_center text) returns boolea
 -- b151 (live 적용됨): sheet_upsert — 바뀜 비교에 cargo_note 추가(시트 온도 칸 '상온'만 바뀐 줄도 반영)
 --   cargo_note = coalesce(nullif(x->>'note',''), cargo_note)
 --   시트 쪽: google-apps-script 온도칸설치() — 반기 · 양식 탭 '온도' 칸(상온 · 냉장 · 냉동만), 빈 칸 빨강 · 신선 구간 상온 노랑
+
+-- b152 (live 데이터 정리, 12-21 사용자 승인): 쿠팡배차내역 '2026 전체' 탭(센터가 12-15 만든 연간 모음 탭)을 반기 탭과 따로 읽어
+--   10/31~11/30 운행 402건(6,302만원)이 두 번 들어감 → 402건 status='canceled', memo에 사유. 시트 스크립트는 '전체' 탭을 건너뜀
