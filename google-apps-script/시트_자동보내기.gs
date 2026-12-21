@@ -88,8 +88,8 @@ function d_(x) {   // 날짜 칸 → 'yyyy-MM-dd'  (날짜 형식 · '2024년 11
 }
 function n_(x) { if (typeof x === 'number') return x; const s = String(x || '').replace(/[^\d.-]/g, ''); return s ? +s : null; }
 function s_(x) { return String(x == null ? '' : x).trim(); }
-// b148: 우리 창고(진천 · 이천 · 방도리 · 도척) → 매장 운행은 '센터→매장'(center). 예전엔 본사배차내역 줄이 전부 'coupang'으로 들어가
-//   ① 진천센터가 앱에서 낸 출고 요청(center)과 짝이 안 맞아 같은 운행이 두 줄로 생기고 ② 킹콩 사이트 출고 검증에서 빠졌음
+// 2026-12-21: 우리 창고(진천 · 이천 · 방도리 · 도척) → 매장 운행은 '센터→매장'(center). 예전엔 본사배차내역 줄이 전부 'coupang'으로 들어가
+//   진천센터가 앱에서 낸 출고 요청(center)과 짝이 안 맞아 같은 운행이 두 줄로 생기고 킹콩 사이트 출고 검증에서 빠졌음
 const OUR_CENTER_ = /^(진천|이천|방도리|도척)\s*센[터타]/;
 function type_(from, to, dflt) { return (OUR_CENTER_.test(String(from || '').trim()) && !/센터|센타|공산|저온|콜드/.test(String(to || ''))) ? 'center' : dflt; }
 function idx_(head, name, from) { const names = [].concat(name); for (let i = from || 0; i < head.length; i++) if (names.indexOf(s_(head[i]).replace(/\s/g, '')) >= 0) return i; return -1; }
@@ -261,10 +261,10 @@ function 연결하기_처음한번만() {
 }
 
 
-// b148: 본사배차내역 '2026년 전체' 탭에서 반기 탭이 없는 기간(2026-11-01 이전)만 한 번 보냄 — 1~10월 물류비 채우기(다시 실행해도 같은 줄은 덮어쓰기만)
+// b148: 본사배차내역 '2026년' 전체 탭에서 반기 탭이 없는 기간(2026-11-01 이전)만 한 번 보냄 — 1~10월 물류비 채우기(다시 실행해도 같은 줄은 덮어쓰기만)
 function 본사연간보내기() {
   if (!TOKEN) throw new Error("먼저 '연결하기' 를 실행하고 Supabase 에서 승인하세요");
-  const sh = SpreadsheetApp.openById('1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM').getSheets().find(x => /^\s*2026\s*년/.test(x.getName())); if (!sh) throw new Error("'2026년' 탭이 없습니다");
+  const sh = SpreadsheetApp.openById('1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM').getSheets().find(x => /^\s*2026\s*년/.test(x.getName())); if (!sh) throw new Error("'2026년' 탭이 없습니다: " + SpreadsheetApp.openById('1vyL1YqE9pCQYf39tma0c-XRZ_zQEKiPQWzkVfuhN-JM').getSheets().map(x => x.getName()).join(' | '));
   const v = sh.getDataRange().getValues(), H = v[0].map(c => s_(c).replace(/\s/g, '')), ci = n => H.indexOf(n);
   const c = { no: ci('NO'), date: ci('운행날짜'), from: ci('상차지'), to: ci('하차지'), plt: ci('PLT수량'), drv: ci('기사이름'), car: ci('차량번호'), ton: ci('차량톤수'), amt: ci('청구금액') };
   if (c.date < 0 || c.from < 0 || c.to < 0) throw new Error('2026년 탭 머리글을 찾지 못했습니다: ' + H.join(','));
