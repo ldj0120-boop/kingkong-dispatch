@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "151";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "152";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5958,6 +5958,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 152, who: ["store", "admin"], t: "매장 화면 오류(center_ship_files 권한) 고침 — 매장은 출고내역서 PLT를 매장용 조회로 받음" },
   { b: 151, who: ["admin", "center"], t: "본사배차내역 시트에 '온도' 칸(상온 · 냉장 · 냉동 중 하나만 고름) — 냉장 · 냉동은 ❄ / 🧊 표시, 상온은 일반 차량으로 봄(❔ 신선? 에서 빠짐)" },
   { b: 150, who: ["admin", "center"], t: "신선(냉장 · 냉동) 차량 구분 — 통합 대장 [❄ 신선] 필터 · 줄마다 ❄ 냉동 / 🧊 냉장 표시 · 신선 구간인데 시트에 표시 없는 건은 ❔ 신선?(합계 · 금액 함께)" },
   { b: 149, who: ["center", "admin"], t: "출고내역서 자동 등록: 본사차량 출고는 배차 요청을 만들지 않음(더한물류 운행이 아니라 대장에 안 쌓이게) · 본사배차내역 시트 줄과 앱 요청은 매장명 표기가 달라도(시그니처용인점=용인점, 충주=충주점, 서귀포점=제주서귀포점) 한 줄로 합쳐짐" },
@@ -8142,8 +8143,10 @@ const SHQ = { map: null, at: 0, busy: false };
 function shqTag(d, short) { if (!d || d.type !== "center" || !SHIP_CENTERS.includes(d.from_place) || !d.to_place) return ""; return `<span class="shq${short ? " sm" : ""}" data-shq="${esc(d.from_place + "|" + d.run_date + "|" + d.to_place)}" title="센터 출고내역서 기준 PLT(물량) — 배차 PLT는 차량 · 운임 기준"></span>`; }
 async function shqLoad() {
   if (SHQ.busy || (SHQ.map && Date.now() - SHQ.at < 120e3)) return; SHQ.busy = true;
-  try { const files = await sumShipFiles(Center.name ? "center" : "staff"), m = new Map();
-    shipMerge(files || []).forEach(x => { if (x.way !== "센터") return; const k = x.center + "|" + x.date + "|" + x.store; m.set(k, (m.get(k) || 0) + x.qty); });
+  try { const m = new Map();
+    if (Center.name || (!Store.name && !Vendor.name && LIVE && S?.user) || !LIVE) { const files = await sumShipFiles(Center.name ? "center" : "staff");
+      shipMerge(files || []).forEach(x => { if (x.way !== "센터") return; const k = x.center + "|" + x.date + "|" + x.store; m.set(k, (m.get(k) || 0) + x.qty); }); }
+    else if (Store.name && !Vendor.name) (await Store.shipRecent() || []).forEach(g => m.set(g.center + "|" + g.date + "|" + Store.name, +g.total || 0));   // b152: 매장은 표를 직접 못 읽음 → 매장용 RPC(최근 3일)로. 더한물류 · 검수는 안 읽음
     SHQ.map = m; } catch (_) { SHQ.map = SHQ.map || new Map(); }
   SHQ.at = Date.now(); SHQ.busy = false; shqFill();
 }
