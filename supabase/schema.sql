@@ -4960,3 +4960,6 @@ create or replace function plt_hub_ok(p_name text, p_center text) returns boolea
 
 -- b152 (live 데이터 정리, 12-21 사용자 승인): 쿠팡배차내역 '2026 전체' 탭(센터가 12-15 만든 연간 모음 탭)을 반기 탭과 따로 읽어
 --   10/31~11/30 운행 402건(6,302만원)이 두 번 들어감 → 402건 status='canceled', memo에 사유. 시트 스크립트는 '전체' 탭을 건너뜀
+
+-- b153 (live 적용됨): store_ship_data — 출고 구분에서 센터 이름을 그대로 읽음(충주센터출고 → 충주센터, 도척 · 방도리도). 예전엔 진천 · 이천 아니면 파일 센터(진천)로 셈
+--   center = coalesce(substring(x->>3 from '([가-힣]{2,})\s*센[터타]') || '센터', case when x->>3 ~ '^\s*방도리' then '방도리센터' when x->>3 ~ '^\s*도척' then '도척센터' end, f.center)

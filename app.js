@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "152";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "153";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5958,6 +5958,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 153, who: ["center", "admin", "store"], t: "출고내역서 출고 구분이 '충주센터출고'처럼 다른 센터면 그 센터 출고로 셈(진천센터 출고로 잘못 세던 것) — 진천 출고 검증 · PLT 목록 · 자동 출고요청에서 빠짐" },
   { b: 152, who: ["store", "admin"], t: "매장 화면 오류(center_ship_files 권한) 고침 — 매장은 출고내역서 PLT를 매장용 조회로 받음" },
   { b: 151, who: ["admin", "center"], t: "본사배차내역 시트에 '온도' 칸(상온 · 냉장 · 냉동 중 하나만 고름) — 냉장 · 냉동은 ❄ / 🧊 표시, 상온은 일반 차량으로 봄(❔ 신선? 에서 빠짐)" },
   { b: 150, who: ["admin", "center"], t: "신선(냉장 · 냉동) 차량 구분 — 통합 대장 [❄ 신선] 필터 · 줄마다 ❄ 냉동 / 🧊 냉장 표시 · 신선 구간인데 시트에 표시 없는 건은 ❔ 신선?(합계 · 금액 함께)" },
@@ -7905,7 +7906,7 @@ document.addEventListener("click", e => { if (e.target.closest && e.target.close
 // =====================================================================
 const SHIP_CENTERS = ["진천센터", "이천센터"];
 // b146: 출고내역서 블록의 출고 구분 칸(진천센터출고 · 이천센터출고(본사차량) …)으로 출발 센터를 정함 — 파일 하나에 두 센터 출고가 섞여 있어도 각각
-const shipRouteCenter = route => { const t = String(route || ""); return /이천\s*센터/.test(t) ? "이천센터" : /진천\s*센터/.test(t) ? "진천센터" : null; };
+const shipRouteCenter = route => { const t = String(route || "").trim(), m = t.match(/([가-힣]{2,})\s*센[터타]/) || t.match(/^(방도리|도척)/); return m ? m[1] + "센터" : null; };   // b153: 충주센터출고 등 다른 센터도 그 센터로(예전엔 진천으로 잘못 셈)
 const SHIP_CATE_RULES = [
   [/^XLA/, "XLA"], [/^XLB/, "XLB"], [/^XLC/, "XLC"], [/^XLE/, "XLE"], [/^XLS/, "생수/탄산수"], [/^XLK/, "대형가전"], [/^XLG.*생산/, "생산재고"], [/^XLG/, "XLG"], [/^XLW/, "대형가구"],
   [/생산\s*가전/, "대형가전"], [/^생산/, "생산재고"], [/대형가전/, "대형가전"], [/검수의뢰가전/, "대형가전"], [/보쉬/, "사입"], [/워시테라피/, "사입"], [/매트리스/, "대형가구"],
@@ -7975,7 +7976,7 @@ function parseShipBook(XL, wb) {
 }
 // b143: 출고내역서 → 출고 PLT 목록 자동 등록(사진 · 번호 인식 대신). 최근 30일만 · 같은 날 같은 번호는 건너뜀 · 파일에서 빠진 엑셀 줄(전표 전)은 지움
 async function shipPltSync(plts, defCenter) {
-  const lim = ymd(new Date(Date.now() - 30 * 864e5)), want = (plts || []).filter(p => p.out_date >= lim).map(p => ({ ...p, center: p.center || defCenter || Center.name }));
+  const lim = ymd(new Date(Date.now() - 30 * 864e5)), want = (plts || []).filter(p => p.out_date >= lim && (!p.center || SHIP_CENTERS.includes(p.center))).map(p => ({ ...p, center: p.center || defCenter || Center.name }));   // b153: 진천 · 이천 출고만 PLT 목록에
   if (!want.length) return { add: 0, del: 0 };
   try { await PltApi.ref(); } catch (_) {}
   want.forEach(p => { const n = normPlt(p.plt_no); if (n && n.no) p.plt_no = n.no; });
@@ -8006,7 +8007,7 @@ async function shipAutoReq(P, defCenter) {
   const have = (CT.all || CT.rows || []).filter(d => d.run_date === t && d.type === "center" && d.status !== "canceled");
   let n = 0;
   for (const g of Object.values(G)) {
-    if (g.bonsa) continue;   // b149: 본사차량 출고는 더한물류 배차가 없음(사용자 확인) → 배차 요청을 만들지 않음. 매장 화면 '진천센터 출고'는 출고내역서에서 따로 보여 줌
+    if (g.bonsa || !SHIP_CENTERS.includes(g.center)) continue;   // b153: 충주센터 등 다른 센터 출고는 요청 안 만듦 · b149: 본사차량 출고는 더한물류 배차가 없음(사용자 확인) → 배차 요청을 만들지 않음. 매장 화면 '진천센터 출고'는 출고내역서에서 따로 보여 줌
     if (!(g.plt > 0) || have.some(d => d.from_place === g.center && scKey(d.to_place) === scKey(g.store) && /본사\s*차량/.test(d.cargo_note || "") === g.bonsa)) continue;
     await Center.request({ run_date: t, plt_qty: Math.round(g.plt * 10) / 10, temp: "상온", from_place: g.center, to_place: g.store, requested_by: `${Center.name} 출고내역서`,
       cargo_note: `출고내역서${g.bonsa ? " · 본사차량" : ""} · ` + Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" ") });
