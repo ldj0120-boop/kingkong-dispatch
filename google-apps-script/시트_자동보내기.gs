@@ -103,6 +103,8 @@ function parseRun_(v, cfg, tab, today) {
   const H = v[h];
   const c = { date: idx_(H, '운행일자'), no: idx_(H, 'NO.'), from: idx_(H, '상차지'), to: idx_(H, '하차지'), plt: idx_(H, 'PLT수량'), drv: idx_(H, '기사이름'), car: idx_(H, '차량번호'),
     ton: idx_(H, '차량톤수'), base: idx_(H, '기본운임'), extra: idx_(H, '추가운임'), wait: idx_(H, '대기료'), reason: idx_(H, '추가운임내용'), note: idx_(H, '비고'), rdate: idx_(H, '회차일자') };
+  if (c.car >= 0 && (c.drv < 0 || c.drv > c.car)) c.drv = c.car - 1;   // b149: 기사 칸 머리글이 바뀐 탭(예: 'T') — 차량번호 바로 앞 칸을 기사로
+  c.plts = H.map((h, j) => /^(PLT)?수량$/i.test(s_(h).replace(/\s/g, '')) ? j : -1).filter(j => j >= 0 && j < (c.drv >= 0 ? Math.max(c.drv, c.car) : H.length));   // b149: 11월 탭은 킹콩 칸 머리글이 '수량' — PLT 칸 후보 중 숫자 있는 첫 칸
   if (c.rdate >= 0) { c.rfrom = idx_(H, '상차지', c.rdate); c.rdrv = idx_(H, '기사이름', c.rdate); c.rfare = Math.max(idx_(H, '회차금액', c.rdate), idx_(H, '회차운임', c.rdate)); }
   const out = [], seen = {};
   for (let i = h + 1; i < v.length; i++) {
@@ -115,7 +117,7 @@ function parseRun_(v, cfg, tab, today) {
     const t = ton_(r[c.ton]), base = n_(r[c.base]), extra = (n_(r[c.extra]) || 0) + (c.wait >= 0 ? (n_(r[c.wait]) || 0) : 0);
     const no = uniqNo_(seen, c.no >= 0 && s_(r[c.no]) ? s_(r[c.no]) : 'r' + (i + 1), tab);
     out.push({ key: cfg.source + ':' + tab + ':' + no, type: type_(from, to, 'coupang'), vendor: cfg.vendor, run_date: run, from_place: from, to_place: to,
-      plt_qty: n_(r[c.plt]), temp: /냉장/.test(s_(r[c.plt])) ? '냉장' : '', driver_name: drv, vehicle_no: car.replace(/\s/g, ''), vehicle_ton: t.ton, vehicle_body: t.body,
+      plt_qty: pltOf_(r, c), temp: /냉동/.test(c.plts.map(j => s_(r[j])).join(' ')) ? '냉동' : /냉장/.test(c.plts.map(j => s_(r[j])).join(' ')) ? '냉장' : '', driver_name: drv, vehicle_no: car.replace(/\s/g, ''), vehicle_ton: t.ton, vehicle_body: t.body,
       base_fare: base, extra_fare: extra || null, extra_reason: s_(c.reason >= 0 ? r[c.reason] : '') || s_(c.note >= 0 ? r[c.note] : ''),
       return_date: c.rdate >= 0 ? d_(r[c.rdate]) : '', return_from: c.rfrom >= 0 ? s_(r[c.rfrom]) : '', return_driver: c.rdrv >= 0 ? s_(r[c.rdrv]) : '', return_fare: c.rfare >= 0 && (d_(r[c.rdate]) || s_(r[c.rfrom]) || s_(r[c.rdrv])) ? n_(r[c.rfare]) : null,   // 회차 구역 아래 합계 칸(예: V29 47,125,047)을 그 줄 회차금액으로 읽지 않게 — 회차일 · 상차지 · 기사가 있는 줄만
       status: blank ? 'requested' : status_(run, today, drv, base), note: blank ? '시트: 기사 · 운임 비어 있음 — 더한물류 입력 필요' : '' });
@@ -167,6 +169,8 @@ function 앱요청기록() {
 }
 
 // 같은 탭에 NO.가 겹친 줄(예: 73이 두 줄) — 두 번째부터 73#2, 73#3 … 으로 따로 보냄(같은 배차 1건에 번갈아 덮어쓰지 않게)
+function pltOf_(r, c) { for (const j of (c.plts && c.plts.length ? c.plts : [c.plt])) { const x = n_(r[j]); if (x != null && !isNaN(x) && x > 0) return x; } return null; }
+function 본사반기다시보내기() { const cfg = SHEETS.find(x => x.source === '본사배차내역'); sendSheet_(cfg, '2026-11-01', Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), 60); }   // b149: PLT 칸 고친 뒤 11월부터 다시 보냄
 function uniqNo_(seen, no, tab) {
   seen[no] = (seen[no] || 0) + 1; if (seen[no] === 1) return no;
   console.log('NO. 겹침: ' + tab + ' NO.' + no + ' (' + seen[no] + '번째 줄) → ' + no + '#' + seen[no]);
