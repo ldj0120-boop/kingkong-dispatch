@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "169";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "170";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1070,7 +1070,7 @@ function costByCard(box, X) {
         ${items.length ? `<tr class="grand"><td colspan="4">합계 ${T.n}건</td><td class="r num">${T.plt.toLocaleString()}</td><td></td><td></td><td class="r num">${won(T.base)}</td><td class="r num">${won(T.extra)}</td><td></td><td class="r num">${won(T.ret)}</td><td class="r num"><b>${won(T.sum)}</b></td><td></td></tr>` : ""}
       </tbody></table></div>` : `<div class="tbl-wrap" style="max-height:62vh"><table class="tbl cb-tbl"><thead><tr><th>${first}</th><th class="r">합계</th><th class="r">${timeDim ? "직전 대비" : "비중"}</th><th class="r">건수</th><th class="r">PLT</th><th class="r">PLT당</th><th class="r">건당</th><th class="r">기본</th><th class="r">추가</th><th class="r">회차</th><th class="cb-barh"></th></tr></thead><tbody>
         ${rows.map((r, i) => `<tr data-cbi="${i}" class="${r.n ? "" : "cb-zero"}"><td>${esc(cbLabel(st, r.k))}</td><td class="r num"><b>${r.sum ? won(r.sum) : r.n ? "0" : ""}</b>${CB_EST_ON && r.nest ? `<br><small class="est" title="금액 미입력 → 예상">예상 ≈${won(r.est)} · ${r.nest}건</small>` : r.nofare ? `<br><small class="muted" title="금액 미입력">미입력 ${r.nofare}건</small>` : ""}</td><td class="r num">${timeDim ? delta(r) : T.sum ? (r.sum / T.sum * 100).toFixed(1) + "%" : ""}</td><td class="r num">${r.n || ""}</td><td class="r num">${r.plt ? r.plt.toLocaleString() : ""}</td><td class="r num">${r.perPlt ? won(r.perPlt) : ""}</td><td class="r num">${r.avg ? won(r.avg) : ""}</td><td class="r num">${r.base ? won(r.base) : ""}</td><td class="r num">${r.extra ? won(r.extra) : ""}</td><td class="r num">${r.ret ? won(r.ret) : ""}</td><td class="cb-bar"><i style="width:${r.sum / mx * 100}%"></i></td></tr>`).join("") || `<tr><td colspan="11" class="empty">이 기간 · 조건에 운행이 없습니다</td></tr>`}
-        ${rows.length > 1 ? `<tr class="grand"><td>합계</td><td class="r num"><b>${won(T.sum)}</b>${CB_EST_ON && T.est ? `<br><small class="est" style="white-space:nowrap">확정 ${won(T.conf)}</small><br><small class="est" style="white-space:nowrap">예상 ≈${won(T.est)} · ${T.nest}건</small>` : ""}</td><td></td><td class="r num">${T.n}</td><td class="r num">${T.plt.toLocaleString()}</td><td class="r num">${T.perPlt ? won(T.perPlt) : ""}</td><td class="r num">${T.avg ? won(T.avg) : ""}</td><td class="r num">${won(T.base)}</td><td class="r num">${won(T.extra)}</td><td class="r num">${won(T.ret)}</td><td></td></tr>` : ""}
+        ${rows.length > 1 ? `<tr class="grand"><td>합계</td><td class="r num">${CB_EST_ON && T.est ? `<b>${won(T.conf)}</b><div class="cb-estsum">예상합계 ${won(T.sum)} <span>(${T.nest}건 포함)</span></div>` : `<b>${won(T.sum)}</b>`}</td><td></td><td class="r num">${T.n}</td><td class="r num">${T.plt.toLocaleString()}</td><td class="r num">${T.perPlt ? won(T.perPlt) : ""}</td><td class="r num">${T.avg ? won(T.avg) : ""}</td><td class="r num">${won(T.base)}</td><td class="r num">${won(T.extra)}</td><td class="r num">${won(T.ret)}</td><td></td></tr>` : ""}
       </tbody></table></div>`}`;
     $$("[data-cbd]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbd; if (k !== st.dim) { st.cust = false; if (k === "month") st.months = 1; if (k === "week") st.weeks = 1; if (k === "day") st.mon = today().slice(0, 7); if (!cbTime({ dim: k })) st.per = "month"; } st.dim = k; draw(); });   /* b116: 단위를 누르면 먼저 이번 달(이번 주) — 그다음 기간 선택 */
     $$("[data-cbk]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbk; st.cust = false; st[k] = typeof st[k] === "number" ? +b.dataset.cbv : b.dataset.cbv; draw(); });
@@ -5998,7 +5998,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
-  { b: 169, who: ["admin", "center"], t: "물류비 표 맨 아래 합계 줄에 확정 금액 · 예상(≈) 금액 · 예상 건수를 따로 표시" },
+  { b: 169, who: ["admin", "center"], t: "물류비 표 맨 아래 합계 줄 — 위에 확정 금액, 아래에 보라색으로 '예상합계 금액 (N건 포함)'" },
   { b: 168, who: ["admin"], t: "채널 칸 — 쿠팡 전용 · 킹콩 내부물류 칸 없앰. 전체 · 신선 전용 · 기타 거래처 · 고객 직배송만" },
   { b: 167, who: ["admin"], t: "채널 칸을 거래처 기준으로 — 쿠팡 전용은 쿠팡만, [신선 전용] 새로(배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리), [기타 거래처] 새로(GS · 롯데 · 트레이더스 · 서비스솔루션 · 코렐 …), 킹콩 내부물류는 센터 · 매장 이동" },
   { b: 166, who: ["admin"], t: "물류비 — 위 채널 칸(킹콩 내부물류 등)이 골라져 있으면 물류비 칸 맨 위에 '이 채널만 보는 중' 알림 + [전체 채널 보기] (11월 · 3개월 합계가 적게 보이던 원인)" },
