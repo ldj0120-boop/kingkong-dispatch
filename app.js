@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "178";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "179";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5772,6 +5772,11 @@ const EMBED = ["ledger", "links"].includes(params.get("embed")), EMBED_LINKS = p
 //   절감액은 모두 '예상'이고, 실제 단가 협상 · 합차 가능 여부(시간 · 하차지 거리)는 더한물류와 확인이 필요함 → 화면에 '예상' 표시
 // =====================================================================
 const PLT_CAP = Object.assign({ 1: 2, 1.4: 3, 2.5: 4, 3.5: 6, 5: 10, 8: 12, 11: 16, 14: 18, 15: 18, 18: 20, 25: 24 }, CFG.PLT_CAP || {});
+// b179: EL18 대형PLT — 11톤 이상 차에 6PLT만 실림(사용자 확인 12/22). 금왕 · 서비스솔루션 출고는 전부 EL18, 진천 · 충주센터 출고는 메모의 'el18 N'만
+function el18Of(d) { const p = +d.plt_qty || 0; if (!p) return 0; const f = String(d.from_place || "").trim();
+  if (/^(금왕|서비스솔루션|㈜서비스솔루션)/.test(f)) return p;
+  if (/^(진천|충주)\s*센[터타]/.test(f)) { const m = String(d.cargo_note || "").match(/el\s*18\D{0,3}(\d+)/i); return m ? Math.min(p, +m[1]) : 0; } return 0; }
+const effPlt = d => { const p = +d.plt_qty || 0, e = el18Of(d); if (!e) return p; const cap = capOf(d.vehicle_ton) || 18; return (p - e) + e * Math.max(1, cap / 6); };   // 일반 PLT로 바꾼 값
 const capOf = ton => { if (!ton) return null; const k = Object.keys(PLT_CAP).map(Number).sort((a, b) => a - b); const hit = k.find(x => x >= +ton - 0.05); return PLT_CAP[hit ?? k[k.length - 1]]; };
 const COST_PCT = +(CFG.COST_ALERT_PCT || 30), VIA_FEE = +(CFG.VIA_FEE || 30000);
 const laneKey = d => [d.type, d.from_place, d.to_place].join("|"), laneTonKey = d => laneKey(d) + "|" + (+d.vehicle_ton || "");
@@ -5796,9 +5801,9 @@ function costAnomalies(R, H) {
     if (+d.extra_fare >= 100000 || (+d.extra_fare > 0 && +d.extra_fare >= +d.base_fare * 0.5)) out.push({ k: "extra", d, imp: +d.extra_fare, t: "추가운임 과다", why: `추가 ${won(d.extra_fare)}원(기본의 ${Math.round(+d.extra_fare / +d.base_fare * 100)}%)${d.extra_reason ? " · " + d.extra_reason : " · 사유 없음"}` });
     else if (+d.extra_fare > 0 && !String(d.extra_reason || "").trim()) out.push({ k: "noreason", d, imp: +d.extra_fare, t: "추가운임 사유 없음", why: `추가 ${won(d.extra_fare)}원인데 대기 · 경유 등 사유가 비어 있음` });
     if (+d.rate_fare > 0 && +d.base_fare > +d.rate_fare * 1.1 && +d.base_fare - +d.rate_fare >= 20000) out.push({ k: "rate", d, imp: +d.base_fare - +d.rate_fare, t: "운임표보다 비쌈", why: `기본 ${won(d.base_fare)}원 — 운임표 ${won(d.rate_fare)}원보다 ${won(+d.base_fare - +d.rate_fare)}원(+${Math.round((+d.base_fare / +d.rate_fare - 1) * 100)}%) 비쌈` });   /* b138 */
-    const cap = capOf(d.vehicle_ton); if (cap && d.plt_qty != null && cap >= 4 && +d.plt_qty / cap < (+d.vehicle_ton >= 5 ? 0.4 : 0.3)) {   /* b138: 2.5톤 이상 작은 차도(30% 미만) */
-      const small = Object.keys(B.base).filter(k => k.startsWith(laneKey(d) + "|")).map(k => ({ ton: +k.split("|").pop(), med: B.base[k] })).filter(x => x.ton && x.ton < +d.vehicle_ton && capOf(x.ton) >= +d.plt_qty).sort((a, b) => a.med - b.med)[0];
-      out.push({ k: "lowload", d, imp: small ? Math.max(0, +d.base_fare - small.med) : Math.round(+d.base_fare * 0.25), t: "적재율 낮음", why: `${d.vehicle_ton}톤(약 ${cap}PLT)에 ${d.plt_qty}PLT(${Math.round(+d.plt_qty / cap * 100)}%)${small ? ` — 같은 구간 ${small.ton}톤 중앙값 ${won(small.med)}원` : " — 작은 차 추정 절감 25%"}`, est: !small });
+    const cap = capOf(d.vehicle_ton), ep = d.plt_qty != null ? effPlt(d) : null, el = el18Of(d); if (cap && ep != null && cap >= 4 && ep / cap < (+d.vehicle_ton >= 5 ? 0.4 : 0.3)) {   /* b179: EL18은 일반 PLT로 바꿔 봄 */   /* b138: 2.5톤 이상 작은 차도(30% 미만) */
+      const small = Object.keys(B.base).filter(k => k.startsWith(laneKey(d) + "|")).map(k => ({ ton: +k.split("|").pop(), med: B.base[k] })).filter(x => x.ton && x.ton < +d.vehicle_ton && capOf(x.ton) >= ep).sort((a, b) => a.med - b.med)[0];
+      out.push({ k: "lowload", d, imp: small ? Math.max(0, +d.base_fare - small.med) : Math.round(+d.base_fare * 0.25), t: "적재율 낮음", why: `${d.vehicle_ton}톤(약 ${cap}PLT)에 ${d.plt_qty}PLT${el ? `(EL18 대형 ${el} 포함)` : ""}(${Math.round(ep / cap * 100)}%)${small ? ` — 같은 구간 ${small.ton}톤 중앙값 ${won(small.med)}원` : " — 작은 차 추정 절감 25%"}`, est: !small });
     }
     if (+d.return_fare > 0) out.push({ k: "return", d, imp: +d.return_fare, t: "회차비 발생", why: `회차 ${won(d.return_fare)}원${(d.events || []).filter(e => e.kind === "return").map(e => e.reason).filter(Boolean).slice(-1).map(r => " · " + r).join("")}` });
   });
@@ -6018,6 +6023,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 179, who: ["admin", "center"], t: "적재율 낮음 — EL18 대형PLT는 11톤 이상 차에 6PLT가 가득(금왕 · 서비스솔루션 출고 전부, 진천 · 충주센터 출고는 메모의 el18 수량)으로 계산. 14 · 15톤에 6PLT 실은 금왕3 운행이 적재율 낮음으로 뜨던 것" },
   { b: 178, who: ["admin", "center"], t: "신선 판정에서 차량 종류(냉장윙 · 냉동탑 등)는 뺌 — 온도(냉장 · 냉동)나 신선 구간으로만. 냉동차로 상온 물건 나른 금왕3 · 시흥3 운행이 쿠팡 신선으로 잡히던 것" },
   { b: 177, who: ["center"], t: "센터 채널 칸을 💰 물류비 창 맨 위로 옮김(본사와 같은 큰 칸 · 전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 금액 · 물류비 이상 · 이상 · 절감이 그 채널 건만. 센터 메인 화면에서는 뺌" },
   { b: 176, who: ["center"], t: "센터 화면 채널 칸을 '통합 관제' 줄과 같은 작은 버튼 줄로(PC 관제판에서 화면 끝까지 큰 칸으로 퍼지던 것)" },
