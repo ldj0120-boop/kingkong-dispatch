@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "155";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "156";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1316,11 +1316,13 @@ function viewNew(v) {
 // 날짜칩(오늘 · 내일 · 이번 주)은 기준 월과 상관없이 받아 둔 전체(앞뒤 달 포함)에서 찾는다
 // b150: 신선(냉장 · 냉동) 차량 구분 — 차량 종류(냉동탑 · 냉장윙 …) · 시트 PLT 칸('냉장') · 특이사항으로 판단.
 //   표시가 없는데 구간이 신선 쪽(콜드체인 · 컬리 · 신선센터 · 배민 · NIC 등)이면 '신선?(표시 없음)' — 시트에 차량 종류를 적어 달라고 요청할 대상
-const FRESH_LANE_RE = /콜드|컬리|신선|배민|냉장|냉동|NIC|조르다|송파센터|부천센터/;
+const FRESH_LANE_RE = /콜드|컬리|신선|배민|냉장|냉동|NIC|조르다|송파센터|부천센터|칠곡센터/;
+// b156: 출발지만으로 신선인 곳 — 킹콩 배차방(카톡) 2026년 배차 중 냉장 · 냉동 표시가 90% 넘는 상차지(시그니처용인점 = 용인콜드체인 옛 이름)
+const FRESH_FROM_RE = /^(시그니처용인점|용인5|용인3\.?5|성남2|양지4|곤지암(센터|1)?|부산제타|인천(11|12|15|31|37|39))$/;
 function coldOf(d) { if (!d) return ""; const s = [d.vehicle_body, d.temp, d.cargo_note].filter(Boolean).join(" ");
   if (/냉동/.test(s)) return "fz"; if (/냉장|콜드|신선|칠드/.test(s)) return "rf";
   if (/상온/.test(d.cargo_note || "")) return "";   // b151: 시트 온도 칸에 '상온'(일반 차량)이라고 고른 건 신선 아님
-  return d.type !== "delivery" && !d.tote && FRESH_LANE_RE.test(`${d.from_place || ""} ${d.to_place || ""}`) ? "guess" : ""; }
+  return d.type !== "delivery" && !d.tote && (FRESH_LANE_RE.test(`${d.from_place || ""} ${d.to_place || ""}`) || FRESH_FROM_RE.test(String(d.from_place || "").trim())) ? "guess" : ""; }
 const coldTag = d => { const k = coldOf(d); return k === "fz" ? ' <span class="cold fz" title="냉동 차량">❄ 냉동</span>' : k === "rf" ? ' <span class="cold rf" title="냉장 차량">🧊 냉장</span>' : k === "guess" ? ' <span class="cold gs" title="신선 구간인데 시트에 냉장 · 냉동 표시가 없음 — 차량 종류 확인 필요">❔ 신선?</span>' : ""; };
 function coldSumHtml(L, flag) {
   const k = { fz: [], rf: [], guess: [] }; L.forEach(d => { const c = coldOf(d); if (k[c]) k[c].push(d); });
@@ -5960,6 +5962,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 156, who: ["admin", "center"], t: "신선 구간 넓힘 — 칠곡센터(오가는 운행 모두) · 상차지 시그니처용인점(용인콜드체인) · 용인5 · 용인3.5 · 성남2 · 양지4 · 곤지암 · 부산제타 · 인천11 · 12 · 15 · 31 · 37 · 39 (배차방 냉장 · 냉동 90% 넘는 곳)" },
   { b: 155, who: ["admin"], t: "물류비 분석 › 유형별에 '신선배송(냉장·냉동)' 줄 따로 — 시트에 냉장 · 냉동으로 적힌 차량 + 신선 구간(컬리 · 콜드체인 · NIC …)인데 표시 없는 건(❔). '상온'으로 적힌 건은 일반" },
   { b: 154, who: ["admin", "center", "vendor", "store"], t: "목록이 1,000줄을 넘으면 뒤쪽이 잘리던 문제 고침 — 본사 화면 지난달 물류비 · 점검 · 대장(예: 11월이 5천만원으로 보이던 것), 더한물류 · 센터 · 매장 목록도 끝까지 받음" },
   { b: 153, who: ["center", "admin", "store"], t: "출고내역서 출고 구분이 '충주센터출고'처럼 다른 센터면 그 센터 출고로 셈(진천센터 출고로 잘못 세던 것) — 진천 출고 검증 · PLT 목록 · 자동 출고요청에서 빠짐" },
