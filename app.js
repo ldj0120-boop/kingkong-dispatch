@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "172";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "173";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -215,7 +215,7 @@ async function liveClient() {
   const raw = sb.rpc.bind(sb), READ = /(list|_get|info|photos?|status|cost|summary|people|ref_get|dups|contacts|places|pins|weekly|count|unread|export|check|links|feed|inbox|msgs|report)/;
   sb.rpc = (fn, args, opts) => (async () => {
     for (let k = 0; ; k++) {
-      let r; try { r = await raw(fn, args, opts); } catch (e) { r = { data: null, error: { message: String(e?.message || e), code: "NET" } }; }
+      let r; try { const { range, ...o } = opts || {}; r = await (range ? raw(fn, args, o).range(range[0], range[1]) : raw(fn, args, opts)); }   /* b173: pageAll용 줄 범위 */ catch (e) { r = { data: null, error: { message: String(e?.message || e), code: "NET" } }; }
       const e = r && r.error, m = e ? String(e.message || "") : "", net = /Failed to fetch|NetworkError|Load failed|fetch failed|network/i.test(m);
       const again = e && fn !== "log_error" && k < 2 && (e.code === "57014" || (net && READ.test(fn)));
       if (!again) { if (e) { e.fn = fn; e.net = net; } return r; }
@@ -229,8 +229,9 @@ const unwrap = ({ data, error }) => { if (error) { const quiet = error.net && (d
     throw new Error(error.net ? "인터넷 연결이 잠깐 끊겼습니다 — 잠시 뒤 다시 해 주세요" : error.code === "57014" ? "서버가 바빠 시간이 걸렸습니다 — 다시 한 번 눌러 주세요" : error.message); } return data; };
 // b154: 서버가 한 번에 1,000줄까지만 돌려줌(Supabase 최대 행) — 1,000줄씩 끝까지 받기. 예전엔 넘는 줄이 소리 없이 잘려 지난달 물류비 · 대장이 적게 보였음
 async function pageAll(mk) {   // b172: 첫 1,000줄 받고 모자라면 나머지는 4개씩 한꺼번에(차례로 받던 것보다 빠름)
-  const out = unwrap(await mk().range(0, 999)) || []; if (out.length < 1000) return out;
-  for (let i = 1000; i < 100000; i += 4000) { const P = await Promise.all([0, 1, 2, 3].map(j => mk().range(i + j * 1000, i + j * 1000 + 999).then(unwrap)));
+  const q = (a, z) => { const x = mk(a, z); return x && typeof x.range === "function" ? x.range(a, z) : x; };   // b173: rpc는 mk가 범위를 받아 직접 넘김
+  const out = unwrap(await q(0, 999)) || []; if (out.length < 1000) return out;
+  for (let i = 1000; i < 100000; i += 4000) { const P = await Promise.all([0, 1, 2, 3].map(j => Promise.resolve(q(i + j * 1000, i + j * 1000 + 999)).then(unwrap)));
     let end = false; for (const L of P) { out.push(...(L || [])); if (!L || L.length < 1000) { end = true; break; } } if (end) break; }
   return out;
 }
@@ -589,7 +590,7 @@ const Vendor = {
   async list() {
     if (!LIVE) { const db = Demo.load(); const v = db.vendors.find(x => x.id === this.vid); const lo = addDays(today(), -45);
       return db.dispatches.filter(d => !d.deleted_at && (d.status !== "canceled" || (d.updated_at || "") >= addDays(today(), -3)) && d.run_date >= lo && (d.vendor_id === this.vid || (!d.vendor_id && v.types.includes(d.type)))).map(d => ({ ...d, rate_fare: Demo.rateFor({ ...d, vendor_id: this.vid }) })).sort((a, b) => b.run_date.localeCompare(a.run_date) || b.id - a.id); }
-    const c = await liveClient(); return await pageAll(() => c.rpc("vendor_list", { p_vendor: this.name, p_pin: this.pin }));
+    const c = await liveClient(); return await pageAll((a, z) => c.rpc("vendor_list", { p_vendor: this.name, p_pin: this.pin }, { range: [a, z] }));
   },
   // b33: 매장 배송 체크리스트(확인했으면 체크)
   async checks() {
@@ -656,7 +657,7 @@ const Store = {
         type: d.type, from_place: d.from_place, to_place: d.to_place, plt_qty: d.plt_qty, time_slot: d.time_slot, temp: d.temp, cargo_note: d.cargo_note, origin: d.origin, tote: !!d.tote, tote_qty: d.tote_qty, requested_by: d.requested_by, vehicle_ton: d.vehicle_ton, vehicle_body: d.vehicle_body,
         driver_name: d.driver_name, driver_phone: d.driver_phone, vehicle_no: d.vehicle_no, vendor: (db.vendors.find(v => v.id === d.vendor_id) || {}).name, received_at: d.received_at || null, received_by: d.received_by || null, orderer: d.orderer || null, center_ok_at: d.center_ok_at || null, center_ok_by: d.center_ok_by || null,
         receipts: (db.attachments || []).filter(a => a.dispatch_id === d.id).length, delivery: d.delivery, events: d.events || [], deleted_at: d.deleted_at || null, deleted_by: d.deleted_by || null, delete_reason: d.delete_reason || null })).map(delMark).sort((a, b) => b.id - a.id); }
-    const c = await liveClient(); return (await pageAll(() => c.rpc("store_list", { p_store: this.name, p_pin: this.pin }))).map(delMark);
+    const c = await liveClient(); return (await pageAll((a, z) => c.rpc("store_list", { p_store: this.name, p_pin: this.pin }, { range: [a, z] }))).map(delMark);
   },
   async add(p, files) {
     if (!LIVE) { const db = Demo.load(); const id = db.nextId++; const now = new Date().toISOString(); const actor = "store:" + this.name;
@@ -3355,7 +3356,7 @@ const Center = {
     if (!LIVE) { const db = Demo.load(), lo = addDays(today(), -60), n = this.name;
       return db.dispatches.filter(d => !d.deleted_at && d.run_date >= lo && (d.type === "delivery" ? d.origin === "store" && n === PILOT_FROM : (d.from_place === n || d.to_place === n || d.orderer === n || (this.hub && (this.centers.includes(d.from_place) || this.centers.includes(d.to_place))))))
         .map(({ base_fare, extra_fare, extra_reason, return_fare, rate_fare, comments, ...d }) => ({ ...d, vendor: (db.vendors.find(v => v.id === d.vendor_id) || {}).name })).sort((a, b) => b.run_date.localeCompare(a.run_date) || b.id - a.id); }
-    const c = await liveClient(); return await pageAll(() => c.rpc("center_list", { p_name: this.name, p_pin: this.pin }));
+    const c = await liveClient(); return await pageAll((a, z) => c.rpc("center_list", { p_name: this.name, p_pin: this.pin }, { range: [a, z] }));
   },
   // b64: 정기 출고(요일마다 같은 매장 · PLT) · 단톡방 [차주정보]로 기사 넣기
   async routines() { if (!LIVE) return (Demo.load().routines || []).filter(r => r.center === this.name || (this.hub && (this.centers || []).includes(r.center))); const c = await liveClient(); return unwrap(await c.rpc("routine_list", { p_center: this.name, p_pin: this.pin })) || []; },
@@ -5058,7 +5059,7 @@ const Checker = {
   async list() {
     if (!LIVE) { const db = Demo.load(); const lo = addDays(today(), -45);
       return db.dispatches.filter(d => !d.deleted_at && d.run_date >= lo && ["assigned", "done", "checked", "confirmed"].includes(d.status)).map(d => ({ ...d, vendor: (db.vendors.find(v => v.id === d.vendor_id) || {}).name })).sort((a, b) => b.run_date.localeCompare(a.run_date) || b.id - a.id); }
-    const c = await liveClient(); return await pageAll(() => c.rpc("checker_list", { p_name: this.name, p_pin: this.pin }));
+    const c = await liveClient(); return await pageAll((a, z) => c.rpc("checker_list", { p_name: this.name, p_pin: this.pin }, { range: [a, z] }));
   },
   async confirm(ids) {
     const actor = "checker:" + this.name;
@@ -5709,8 +5710,8 @@ async function sharedLedgerFetch(role, from, to) {
       .sort((a, b) => b.run_date.localeCompare(a.run_date) || b.id - a.id);
   }
   const c = await liveClient();
-  return role === "vendor" ? await pageAll(() => c.rpc("vendor_ledger", { p_vendor: Vendor.name, p_pin: Vendor.pin, p_from: from, p_to: to }))
-    : await pageAll(() => c.rpc("center_ledger", { p_name: Center.name, p_pin: Center.pin, p_from: from, p_to: to }));
+  return role === "vendor" ? await pageAll((a, z) => c.rpc("vendor_ledger", { p_vendor: Vendor.name, p_pin: Vendor.pin, p_from: from, p_to: to }, { range: [a, z] }))
+    : await pageAll((a, z) => c.rpc("center_ledger", { p_name: Center.name, p_pin: Center.pin, p_from: from, p_to: to }, { range: [a, z] }));
 }
 function openSharedLedger(role) {
   SL.role = role; const fare = true;   // build 21: 진천센터도 운임까지 봄(사용자 요청)
@@ -6005,6 +6006,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 173, who: ["center", "vendor", "store", "admin"], t: "센터 · 더한물류 · 매장 화면이 '불러오기 실패: mk(...).range'로 안 열리던 것 고침(b154 실수)" },
   { b: 172, who: ["admin", "center", "vendor", "store"], t: "속도 — 본사 화면이 받는 운행을 지난달 앞 40일 → 7일로 줄임(약 3,300줄 → 2,000줄), 1,000줄 넘는 목록은 한꺼번에 받기, 채널 구분 계산은 줄마다 한 번만" },
   { b: 171, who: ["admin", "center", "vendor", "store"], t: "사이트 전체 표 — 머리글 칸(합계 · 건수 · PLT 등)을 누르면 큰 순으로 정렬, 한 번 더 누르면 작은 순. 합계 줄은 맨 아래 그대로" },
   { b: 169, who: ["admin", "center"], t: "물류비 표 맨 아래 합계 줄 — 위에 확정 금액, 아래에 보라색으로 '예상합계 금액 (N건 포함)'" },
