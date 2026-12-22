@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "175";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "176";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -3544,8 +3544,8 @@ const cbase = () => (Center.hub && CT.cf) || Center.name;
 const ctFilter = L => (!(Center.hub && CT.cf) ? L : L.filter(d => [d.from_place, d.to_place].includes(CT.cf) || (d.orderer === CT.cf))).filter(d => !CT.ch || chanOf(d) === CT.ch);
 // b175: 센터 화면에도 본사와 같은 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)
 CT.ch = (() => { try { const c = localStorage.getItem("kk_ct_chan") || ""; return ["fresh", "other", "delivery"].includes(c) ? c : ""; } catch (_) { return ""; } })();
-const ctChanBar = () => { const L = !(Center.hub && CT.cf) ? (CT.all || []) : (CT.all || []).filter(d => [d.from_place, d.to_place].includes(CT.cf) || d.orderer === CT.cf);
-  return `<div class="chan-bar ct-chan" role="tablist" aria-label="거래처 채널">${CHANNELS.map(([k, l, tp]) => `<button role="tab" type="button" class="chan ${tp ? "c-" + tp : ""}" data-ctch="${k}" aria-selected="${(CT.ch || "") === k}"><b>${l}</b><small>${k ? esc(CHAN_SRC[k]) + " · " : ""}${(k ? L.filter(d => chanOf(d) === k).length : L.length).toLocaleString()}건</small></button>`).join("")}</div>`; };
+const ctChanBar = () => { const L = !(Center.hub && CT.cf) ? (CT.all || []) : (CT.all || []).filter(d => [d.from_place, d.to_place].includes(CT.cf) || d.orderer === CT.cf);   // b176: 통합 관제 줄과 같은 작은 버튼 모양
+  return `<div class="hub-bar ct-chan" role="group" aria-label="거래처 채널"><span>채널</span>${CHANNELS.map(([k, l]) => `<button type="button" data-ctch="${k}" aria-pressed="${(CT.ch || "") === k}" title="${k ? esc(CHAN_SRC[k]) : "모든 건"}">${l} <small>${(k ? L.filter(d => chanOf(d) === k).length : L.length).toLocaleString()}</small></button>`).join("")}</div>`; };
 const bindCtChan = () => $$("[data-ctch]").forEach(b => b.onclick = () => { CT.ch = b.dataset.ctch; try { localStorage.setItem("kk_ct_chan", CT.ch); } catch (_) {} CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; CT.costA = null; centerRender(); centerCostCheck(true); });
 const hubBar = () => Center.hub && (Center.centers || []).length > 1 ? `<div class="hub-bar" role="group" aria-label="센터 고르기"><span>통합 관제</span><button type="button" data-hub="" aria-pressed="${!CT.cf}">전체 센터</button>${Center.centers.map(c => `<button type="button" data-hub="${esc(c)}" aria-pressed="${CT.cf === c}">${esc(c)}${CT.all ? ` <small>${CT.all.filter(d => ["requested", "assigned"].includes(d.status) && [d.from_place, d.to_place].includes(c)).length}</small>` : ""}</button>`).join("")}</div>` : "";
 const bindHubBar = () => { bindCtChan(); $$("[data-hub]").forEach(b => b.onclick = () => { CT.cf = b.dataset.hub; CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; centerRender(); }); };
@@ -6012,6 +6012,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 176, who: ["center"], t: "센터 화면 채널 칸을 '통합 관제' 줄과 같은 작은 버튼 줄로(PC 관제판에서 화면 끝까지 큰 칸으로 퍼지던 것)" },
   { b: 175, who: ["center"], t: "센터 화면에도 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 목록 · 할 일 · 물류비 · 물류비 이상이 그 채널 건만" },
   { b: 174, who: ["admin"], t: "물류비 이상 카드 — 오른쪽 위 표시를 '쿠팡'(배차 유형) 대신 거래처(GS리테일 · 서비스솔루션 · 쿠팡 신선 …)로. 카드는 위 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)에 맞는 건만" },
   { b: 173, who: ["center", "vendor", "store", "admin"], t: "센터 · 더한물류 · 매장 화면이 '불러오기 실패: mk(...).range'로 안 열리던 것 고침(b154 실수)" },
