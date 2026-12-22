@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "180";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "181";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -747,11 +747,11 @@ function adminLogin() {
     <p class="build">build ${BUILD}</p></div></div>`;
   $("#lf").onsubmit = async e => { e.preventDefault(); const b = $("#lf button"); b.disabled = true; $("#err").textContent = "";
     const name = name0 || $("#hn").value.trim() || "본사";
-    try { await Admin.pinLogin(name, $("#pin").value.trim()); try { localStorage.setItem("kk_hq_name", name); } catch (_) {} location.reload(); } catch (err) { $("#err").textContent = err.message; b.disabled = false; } };
+    try { await Admin.pinLogin(name, $("#pin").value.trim()); try { localStorage.setItem("kk_hq_name", name); } catch (_) {} location.reload(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } b.disabled = false; } };
   const lr = $("#lr-go"); if (lr) { const go = () => { const n = $("#lr-n").value.replace(/\s+/g, ""); if (!n) return $("#lr-n").focus();
       const k = /더한|물류$/.test(n) && !/센터$/.test(n) ? "v" : /센터$/.test(n) ? "g" : /^본사$/.test(n) ? "h" : "s"; location.href = `${location.pathname}?${k}=${encodeURIComponent(n)}&app=1&lr=1`; };
     lr.onclick = go; $("#lr-n").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); go(); } }; }
-  $("#ef").onsubmit = async e => { e.preventDefault(); try { await Admin.login($("#em").value.trim(), $("#pw").value); location.reload(); } catch (err) { $("#err").textContent = err.message; } };
+  $("#ef").onsubmit = async e => { e.preventDefault(); try { await Admin.login($("#em").value.trim(), $("#pw").value); location.reload(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } } };
 }
 async function reload(quiet) {
   const [y, m] = S.month.split("-").map(Number);
@@ -1933,7 +1933,7 @@ async function vendorBoot(name) {
     <h2>${esc(name)}</h2><p class="sub">킹콩백화점 배차 입력 · PIN 4자리를 넣어 주세요${LIVE ? "" : "<br><span class='muted'>(데모: 더한물류 1357)</span>"}</p>
     <form id="pf"><div class="field"><label for="pin" class="hidden">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus aria-label="PIN"></div>
     <button class="btn primary" style="width:100%;margin-top:12px;min-height:52px;font-size:17px" type="submit">들어가기</button></form><p class="hint" id="err" role="alert"></p></div></div>`;
-  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Vendor.login(name, $("#pin").value.trim()); vendorLoad(); } catch (err) { $("#err").textContent = err.message; } };
+  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Vendor.login(name, $("#pin").value.trim()); vendorLoad(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } } };
 }
 async function vendorLoad(quiet) {
   const old = new Map(V.rows.map(d => [d.id, d]));
@@ -3408,7 +3408,7 @@ async function centerBoot(name) {
     <h2>${esc(name)}</h2><p class="sub">센터 배차 요청 · 진행 확인 · PIN을 넣어 주세요${LIVE ? "" : "<br><span class='muted'>(데모: 진천센터 2468)</span>"}</p>
     <form id="pf"><div class="field"><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus aria-label="PIN"></div>
     <button class="btn primary" style="width:100%;margin-top:12px;min-height:52px;font-size:17px" type="submit">들어가기</button></form><p class="hint" id="err" role="alert"></p></div></div>`;
-  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Center.login(name, $("#pin").value.trim()); centerLoad(); } catch (err) { $("#err").textContent = err.message; } };
+  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Center.login(name, $("#pin").value.trim()); centerLoad(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } } };
 }
 async function centerLoad(quiet) {
   const old = new Map(CT.rows.map(d => [d.id, d]));
@@ -3778,7 +3778,7 @@ async function storeBoot(name) {
     <h2>${esc(name)}</h2><p class="sub">고객 배송 요청 · 매장 PIN을 넣어 주세요${LIVE ? "" : "<br><span class='muted'>(데모: 이천점 1111 · 시그니처인천점 2222 · 원주점 3333)</span>"}</p>
     <form id="pf"><div class="field"><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus aria-label="PIN"></div>
     <button class="btn primary" style="width:100%;margin-top:12px;min-height:52px;font-size:17px" type="submit">들어가기</button></form><p class="hint" id="err" role="alert"></p></div></div>`;
-  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Store.login(name, $("#pin").value.trim()); storeLoad(); } catch (err) { $("#err").textContent = err.message; } };
+  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Store.login(name, $("#pin").value.trim()); storeLoad(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } } };
 }
 // b86: 센터 공지 — 매장 첫 화면 맨 위. 진천센터 · 콜드체인센터 공지를 센터별 칸으로 나눠서([확인했습니다] 누르면 내려감)
 const NOTI = { L: [], at: 0, sig: "" };
@@ -5097,7 +5097,7 @@ async function checkerBoot(name) {
     <h2>${esc(name)} · 배차 확인</h2><p class="sub">운행 완료 건을 확인해 최종 완료합니다 · PIN을 넣어 주세요${LIVE ? "" : "<br><span class='muted'>(데모: 본사물류 4321)</span>"}</p>
     <form id="pf"><div class="field"><input id="pin" type="password" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus aria-label="PIN"></div>
     <button class="btn primary" style="width:100%;margin-top:12px;min-height:52px;font-size:17px" type="submit">들어가기</button></form><p class="hint" id="err" role="alert"></p></div></div>`;
-  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Checker.login(name, $("#pin").value.trim()); checkerLoad(); } catch (err) { $("#err").textContent = err.message; } };
+  $("#pf").onsubmit = async e => { e.preventDefault(); try { await Checker.login(name, $("#pin").value.trim()); checkerLoad(); } catch (err) { { const e2 = $("#err"); if (e2) e2.textContent = err.message; else toast(err.message); } } };
 }
 async function checkerLoad(quiet) {
   const old = new Set(CK.rows.filter(d => d.status === "done").map(d => d.id));
@@ -6024,6 +6024,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 181, who: ["store", "center", "vendor", "admin"], t: "PIN 입력 화면 — 들어가는 사이 화면이 바뀌면 안내 문구 대신 화면 오류가 나던 것(제주점 12/22) 고침" },
   { b: 180, who: ["admin", "center"], t: "적재율 — EL18 대형PLT 5톤은 3개가 가득(11톤 이상 6개). 8톤 4 · 3.5톤 2는 추정" },
   { b: 179, who: ["admin", "center"], t: "적재율 낮음 — EL18 대형PLT는 11톤 이상 차에 6PLT가 가득(금왕 · 서비스솔루션 출고 전부, 진천 · 충주센터 출고는 메모의 el18 수량)으로 계산. 14 · 15톤에 6PLT 실은 금왕3 운행이 적재율 낮음으로 뜨던 것" },
   { b: 178, who: ["admin", "center"], t: "신선 판정에서 차량 종류(냉장윙 · 냉동탑 등)는 뺌 — 온도(냉장 · 냉동)나 신선 구간으로만. 냉동차로 상온 물건 나른 금왕3 · 시흥3 운행이 쿠팡 신선으로 잡히던 것" },
