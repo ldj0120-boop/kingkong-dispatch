@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "179";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "180";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5776,7 +5776,8 @@ const PLT_CAP = Object.assign({ 1: 2, 1.4: 3, 2.5: 4, 3.5: 6, 5: 10, 8: 12, 11: 
 function el18Of(d) { const p = +d.plt_qty || 0; if (!p) return 0; const f = String(d.from_place || "").trim();
   if (/^(금왕|서비스솔루션|㈜서비스솔루션)/.test(f)) return p;
   if (/^(진천|충주)\s*센[터타]/.test(f)) { const m = String(d.cargo_note || "").match(/el\s*18\D{0,3}(\d+)/i); return m ? Math.min(p, +m[1]) : 0; } return 0; }
-const effPlt = d => { const p = +d.plt_qty || 0, e = el18Of(d); if (!e) return p; const cap = capOf(d.vehicle_ton) || 18; return (p - e) + e * Math.max(1, cap / 6); };   // 일반 PLT로 바꾼 값
+const elCap = ton => { const t = +ton || 0; return t >= 11 ? 6 : t >= 8 ? 4 : t >= 5 ? 3 : t >= 3.5 ? 2 : 1; };   // b180: EL18이 꽉 차는 개수 — 11톤 이상 6 · 5톤 3(사용자 확인), 8톤 4 · 3.5톤 2 · 그 아래 1은 추정
+const effPlt = d => { const p = +d.plt_qty || 0, e = el18Of(d); if (!e) return p; const cap = capOf(d.vehicle_ton) || 18; return (p - e) + e * Math.max(1, cap / elCap(d.vehicle_ton)); };   // 일반 PLT로 바꾼 값
 const capOf = ton => { if (!ton) return null; const k = Object.keys(PLT_CAP).map(Number).sort((a, b) => a - b); const hit = k.find(x => x >= +ton - 0.05); return PLT_CAP[hit ?? k[k.length - 1]]; };
 const COST_PCT = +(CFG.COST_ALERT_PCT || 30), VIA_FEE = +(CFG.VIA_FEE || 30000);
 const laneKey = d => [d.type, d.from_place, d.to_place].join("|"), laneTonKey = d => laneKey(d) + "|" + (+d.vehicle_ton || "");
@@ -6023,6 +6024,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 180, who: ["admin", "center"], t: "적재율 — EL18 대형PLT 5톤은 3개가 가득(11톤 이상 6개). 8톤 4 · 3.5톤 2는 추정" },
   { b: 179, who: ["admin", "center"], t: "적재율 낮음 — EL18 대형PLT는 11톤 이상 차에 6PLT가 가득(금왕 · 서비스솔루션 출고 전부, 진천 · 충주센터 출고는 메모의 el18 수량)으로 계산. 14 · 15톤에 6PLT 실은 금왕3 운행이 적재율 낮음으로 뜨던 것" },
   { b: 178, who: ["admin", "center"], t: "신선 판정에서 차량 종류(냉장윙 · 냉동탑 등)는 뺌 — 온도(냉장 · 냉동)나 신선 구간으로만. 냉동차로 상온 물건 나른 금왕3 · 시흥3 운행이 쿠팡 신선으로 잡히던 것" },
   { b: 177, who: ["center"], t: "센터 채널 칸을 💰 물류비 창 맨 위로 옮김(본사와 같은 큰 칸 · 전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 금액 · 물류비 이상 · 이상 · 절감이 그 채널 건만. 센터 메인 화면에서는 뺌" },
