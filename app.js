@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "171";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "172";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -228,7 +228,12 @@ const unwrap = ({ data, error }) => { if (error) { const quiet = error.net && (d
     if (error.code !== "P0001" && !quiet) reportErr("api" + (error.fn ? ":" + error.fn : ""), error.message + (error.code ? ` [${error.code}]` : ""));
     throw new Error(error.net ? "인터넷 연결이 잠깐 끊겼습니다 — 잠시 뒤 다시 해 주세요" : error.code === "57014" ? "서버가 바빠 시간이 걸렸습니다 — 다시 한 번 눌러 주세요" : error.message); } return data; };
 // b154: 서버가 한 번에 1,000줄까지만 돌려줌(Supabase 최대 행) — 1,000줄씩 끝까지 받기. 예전엔 넘는 줄이 소리 없이 잘려 지난달 물류비 · 대장이 적게 보였음
-async function pageAll(mk) { const out = []; for (let i = 0; i < 100000; i += 1000) { const L = unwrap(await mk().range(i, i + 999)) || []; out.push(...L); if (L.length < 1000) break; } return out; }
+async function pageAll(mk) {   // b172: 첫 1,000줄 받고 모자라면 나머지는 4개씩 한꺼번에(차례로 받던 것보다 빠름)
+  const out = unwrap(await mk().range(0, 999)) || []; if (out.length < 1000) return out;
+  for (let i = 1000; i < 100000; i += 4000) { const P = await Promise.all([0, 1, 2, 3].map(j => mk().range(i + j * 1000, i + j * 1000 + 999).then(unwrap)));
+    let end = false; for (const L of P) { out.push(...(L || [])); if (!L || L.length < 1000) { end = true; break; } } if (end) break; }
+  return out;
+}
 // b63: 화면 오류 자동 수집 — 서버 · 화면에서 난 오류를 본사 '처리할 일 › 화면 오류'로(사용자가 말하기 전에 고치려고)
 //   우리 함수가 낸 안내(PIN 틀림 · 칸 비었음 등, 코드 P0001)는 오류가 아니라서 빼고, 같은 오류는 1분에 한 번 · 한 화면 30번까지만
 var ERRS = { n: 0, last: {} };
@@ -752,7 +757,7 @@ async function reload(quiet) {
   try {
     S.refs = await Admin.refs();
     // b64: 처음 열 때는 이번 달만 먼저 받아 바로 보여 주고(빠르게), 앞뒤 달은 뒤에서 받아 조용히 다시 그림
-    const first = !S.fullOnce && !quiet, lo = first ? addDays(ymd(new Date(y, m - 1, 1)), -3) : addDays(prev, -40);
+    const first = !S.fullOnce && !quiet, lo = first ? addDays(ymd(new Date(y, m - 1, 1)), -3) : addDays(prev, -7);   // b172: 지난달 앞 40일 → 7일(받는 줄 3,262 → 약 2,000)
     S.rowsRaw = (await Admin.list(lo, addDays(end, 40))).filter(adminScope); applyChan(); S.stdMap = stdMap(S.rowsRaw); Live.mark();
     if (first) setTimeout(() => { S.fullOnce = true; S.prevRows = null; S.sig = ""; reload(true); }, 80);   // 앞뒤 달까지 받아 전월 대비 · 다가오는 요청을 같이 본다
   } catch (e) { Live.mark(false); if (!quiet) app.innerHTML = `<div class="empty">불러오기 실패: ${esc(e.message)}</div>`; return; }
@@ -5390,7 +5395,9 @@ function bindReconcile(v) {
 const CHANNELS = [["", "전체", ""], ["fresh", "신선 전용", "fresh"], ["other", "기타 거래처", "other"], ["delivery", "고객 직배송", "delivery"]];   // b168: 쿠팡 전용 · 킹콩 내부물류 칸 없앰(사용자 요청)
 const CHAN_SRC = { center: "센터 · 매장 이동", coupang: "쿠팡 센터", fresh: "배민 · 쿠팡신선 · 콜드체인 · 컬리", other: "GS · 롯데 · 트레이더스 등", delivery: "매장 배송요청방" };
 const CHAN_FRESH = new Set(["배민", "쿠팡 신선(냉장·냉동)", "콜드체인센터 출고", "컬리"]), CHAN_IN = new Set(["센터/본사", "센터이관", "김해점→센터", "김해점→동김해점", "제주건", "가맹점 출고(착불)"]);
-function chanOf(d) { if (!d) return ""; if (d.type === "delivery") return "delivery"; const k = cbKind(d); return CHAN_FRESH.has(k) ? "fresh" : k === "쿠팡" ? "coupang" : CHAN_IN.has(k) ? "center" : "other"; }
+const CHAN_MEMO = new WeakMap();   // b172: 줄마다 한 번만 계산
+function chanOf(d) { if (!d) return ""; if (d.type === "delivery") return "delivery"; const m = CHAN_MEMO.get(d); if (m && m.t === d.type && m.f === d.from_place && m.o === d.to_place && m.n === d.cargo_note) return m.c;
+  const k = cbKind(d), c = CHAN_FRESH.has(k) ? "fresh" : k === "쿠팡" ? "coupang" : CHAN_IN.has(k) ? "center" : "other"; CHAN_MEMO.set(d, { t: d.type, f: d.from_place, o: d.to_place, n: d.cargo_note, c }); return c; }
 const chanOk = d => !S.chan || chanOf(d) === S.chan;
 const adminScope = d => inScope(d) || d.type === "delivery";
 const VIEW_TYPES = () => ["coupang", "center", "delivery"];   // b167: 채널이 거래처 기준이라 줄은 chanOk로 거르고 유형은 전부
@@ -5998,6 +6005,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 172, who: ["admin", "center", "vendor", "store"], t: "속도 — 본사 화면이 받는 운행을 지난달 앞 40일 → 7일로 줄임(약 3,300줄 → 2,000줄), 1,000줄 넘는 목록은 한꺼번에 받기, 채널 구분 계산은 줄마다 한 번만" },
   { b: 171, who: ["admin", "center", "vendor", "store"], t: "사이트 전체 표 — 머리글 칸(합계 · 건수 · PLT 등)을 누르면 큰 순으로 정렬, 한 번 더 누르면 작은 순. 합계 줄은 맨 아래 그대로" },
   { b: 169, who: ["admin", "center"], t: "물류비 표 맨 아래 합계 줄 — 위에 확정 금액, 아래에 보라색으로 '예상합계 금액 (N건 포함)'" },
   { b: 168, who: ["admin"], t: "채널 칸 — 쿠팡 전용 · 킹콩 내부물류 칸 없앰. 전체 · 신선 전용 · 기타 거래처 · 고객 직배송만" },
