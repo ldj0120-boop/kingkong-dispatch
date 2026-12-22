@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "154";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "155";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -356,7 +356,7 @@ const Admin = {
   async costList(from, to) {
     if (!LIVE) return Demo.load().dispatches.filter(d => !d.deleted_at && d.run_date >= from && d.run_date <= to);
     const c = await liveClient(), out = [];
-    for (let i = 0; ; i += 1000) { const L = unwrap(await c.from("dispatches").select("id,run_date,type,status,origin,orderer,from_place,to_place,via_place,plt_qty,vehicle_ton,driver_name,base_fare,extra_fare,extra_reason,return_fare").is("deleted_at", null).gte("run_date", from).lte("run_date", to).order("id").range(i, i + 999)) || []; out.push(...L); if (L.length < 1000) break; }
+    for (let i = 0; ; i += 1000) { const L = unwrap(await c.from("dispatches").select("id,run_date,type,status,origin,orderer,from_place,to_place,via_place,plt_qty,vehicle_ton,vehicle_body,temp,cargo_note,tote,driver_name,base_fare,extra_fare,extra_reason,return_fare").is("deleted_at", null).gte("run_date", from).lte("run_date", to).order("id").range(i, i + 999)) || []; out.push(...L); if (L.length < 1000) break; }
     return out;
   },
   async save(d, actor) {
@@ -923,7 +923,7 @@ function cbKeys(st, lo, hi) {   // 0원인 날 · 주 · 달도 줄로 보이게
 const cbTon = d => d.vehicle_ton ? +d.vehicle_ton + "톤" : "미기재";
 function cbKeyOf(st, d, dim = st.dim) {
   return dim === "day" ? d.run_date : dim === "week" ? monStart(d.run_date) : dim === "month" ? d.run_date.slice(0, 7) : dim === "store" ? (storeOf(d) || "(미기재)")
-    : dim === "type" ? (TYPES[d.type]?.short || d.type || "(미기재)") : dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
+    : dim === "type" ? (coldOf(d) ? "신선배송(냉장·냉동)" : TYPES[d.type]?.short || d.type || "(미기재)") :   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
     : dim === "extra" ? CB_EXTRA[extraKind(d)] : dim === "driver" ? (d.driver_name || "(미배차)") : `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place}`;
 }
 function cbLabel(st, k, dim = st.dim) {
@@ -5960,6 +5960,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 155, who: ["admin"], t: "물류비 분석 › 유형별에 '신선배송(냉장·냉동)' 줄 따로 — 시트에 냉장 · 냉동으로 적힌 차량 + 신선 구간(컬리 · 콜드체인 · NIC …)인데 표시 없는 건(❔). '상온'으로 적힌 건은 일반" },
   { b: 154, who: ["admin", "center", "vendor", "store"], t: "목록이 1,000줄을 넘으면 뒤쪽이 잘리던 문제 고침 — 본사 화면 지난달 물류비 · 점검 · 대장(예: 11월이 5천만원으로 보이던 것), 더한물류 · 센터 · 매장 목록도 끝까지 받음" },
   { b: 153, who: ["center", "admin", "store"], t: "출고내역서 출고 구분이 '충주센터출고'처럼 다른 센터면 그 센터 출고로 셈(진천센터 출고로 잘못 세던 것) — 진천 출고 검증 · PLT 목록 · 자동 출고요청에서 빠짐" },
   { b: 152, who: ["store", "admin"], t: "매장 화면 오류(center_ship_files 권한) 고침 — 매장은 출고내역서 PLT를 매장용 조회로 받음" },
