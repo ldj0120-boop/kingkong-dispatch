@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "165";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "166";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1029,6 +1029,7 @@ function costByCard(box, X) {
     const opt = (L, v, all, lab = x => x) => `<option value="">${all}</option>` + L.map(x => `<option value="${esc(x)}" ${x === v ? "selected" : ""}>${esc(lab(x))}</option>`).join("");
     const ITEM_MAX = 400;
     box.innerHTML = `${X.compact ? "" : `<h2 style="margin:0">물류비 — 월별 · 건별 · 조건별 · 기간별</h2>`}<p class="sub" style="margin:2px 0 0">운행일 기준 · 기본 + 추가 + 회차(부가세 별도) · 취소 건은 회차비만 · 줄을 누르면 그 건들${CB_EST_ON ? " · <span class='est'>≈ 예상</span> = 금액이 아직 없는 운행을 같은 구간 · 톤수 중앙값으로 채운 값(더한물류가 넣으면 확정으로 바뀜)" : ""}</p>
+      ${X.title && S.chan ? `<div class="cb-chanwarn" role="status">📌 위 채널 칸에서 <b>${esc(X.title)}</b>만 골라져 있어서 이 채널 물류비만 보입니다 <button type="button" class="btn sm" id="cb-chanall">전체 채널 보기</button></div>` : ""}
       <div class="cb-top"><div class="m-tabs cb-tabs" role="group" aria-label="보기 단위">${CB_DIM.map(([k, l]) => `<button type="button" data-cbd="${k}" aria-pressed="${st.dim === k}">${l}</button>`).join("")}</div><button type="button" class="fchip cb-estb" id="cb-est" aria-pressed="${CB_EST_ON}" title="금액이 아직 없는 운행을 같은 구간 · 톤수 평균(중앙값)으로 채워 합계에 더함">≈ 예상 포함${T.nest ? ` <b>${T.nest}건</b>` : ""}</button><button type="button" class="btn sm primary cb-xlb" id="cb-xl" title="지금 조건 그대로 — 요약 · 건별 상세 · 월별 · 매장별 · 유형별 · 구간별 · 기사별 시트">⬇ 엑셀 다운로드</button></div>
       <div class="frow cb-f"><span class="flab">기간</span>
         ${st.dim === "day" ? `<input type="month" id="cb-mon" value="${st.mon}" aria-label="볼 달" ${st.cust ? 'class="cb-off"' : ""}>` : ""}
@@ -1075,6 +1076,7 @@ function costByCard(box, X) {
     $$("[data-cbk]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbk; st.cust = false; st[k] = typeof st[k] === "number" ? +b.dataset.cbv : b.dataset.cbv; draw(); });
     $$("[data-cbis]", box).forEach(b => b.onclick = () => { st.isort = b.dataset.cbis; draw(); });
     $("#cb-est", box).onclick = () => { st.est = !CB_EST_ON; draw(); };
+    const ca = $("#cb-chanall", box); if (ca) ca.onclick = () => { S.chan = ""; try { localStorage.setItem("kk_chan", ""); } catch (_) {} applyChan(); if (S.filter) S.filter.type = ""; render(); };   /* b166 */
     const setMon = m => { const t = today(), e = cbMonEnd(m); st.cust = true; st.from = `${m}-01`; st.to = e > t ? t : e; draw(); };
     const ms = $("#cb-monsel", box); if (ms) ms.onchange = () => { if (ms.value) setMon(ms.value); };
     $$("[data-cbmv]", box).forEach(b => b.onclick = () => { const m = (st.from || today()).slice(0, 7), d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + +b.dataset.cbmv, 1); setMon(ymd(d).slice(0, 7)); });
@@ -5992,6 +5994,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 166, who: ["admin"], t: "물류비 — 위 채널 칸(킹콩 내부물류 등)이 골라져 있으면 물류비 칸 맨 위에 '이 채널만 보는 중' 알림 + [전체 채널 보기] (11월 · 3개월 합계가 적게 보이던 원인)" },
   { b: 165, who: ["admin", "center"], t: "물류비 기간에 [📆 달 고르기] — 11월 · 10월처럼 한 번에 고르고 ◀ ▶로 앞뒤 달 이동(직접 기간도 그대로)" },
   { b: 164, who: ["admin"], t: "물류비 유형별 — 용인3 · 용인5(조르다 = 차량 장비)는 쿠팡 신선, 부산제타는 롯데제타, 로지스포트는 컬리, 초월신세계는 신세계, 삼성전자수원은 삼성" },
   { b: 163, who: ["admin"], t: "물류비 유형별 — GS리테일 따로(VA · VV 코드 · 공산 · 일배 · 저온/상온 · CVS · 고촌 · 라인물류 · 세윤 · 엠투엠 · 칠곡상온, 12/17 GS 매각 출고표 기준)" },
