@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "156";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "157";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -923,7 +923,7 @@ function cbKeys(st, lo, hi) {   // 0원인 날 · 주 · 달도 줄로 보이게
 const cbTon = d => d.vehicle_ton ? +d.vehicle_ton + "톤" : "미기재";
 function cbKeyOf(st, d, dim = st.dim) {
   return dim === "day" ? d.run_date : dim === "week" ? monStart(d.run_date) : dim === "month" ? d.run_date.slice(0, 7) : dim === "store" ? (storeOf(d) || "(미기재)")
-    : dim === "type" ? (coldOf(d) ? "신선배송(냉장·냉동)" : TYPES[d.type]?.short || d.type || "(미기재)") :   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
+    : dim === "type" ? (/롯데/.test(`${d.from_place || ""} ${d.to_place || ""}`) ? "롯데홈쇼핑" : coldOf(d) ? "신선배송(냉장·냉동)" : TYPES[d.type]?.short || d.type || "(미기재)") :   /* b157: 롯데홈쇼핑 운행은 쿠팡이 아님 — 따로 */   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
     : dim === "extra" ? CB_EXTRA[extraKind(d)] : dim === "driver" ? (d.driver_name || "(미배차)") : `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place}`;
 }
 function cbLabel(st, k, dim = st.dim) {
@@ -5962,6 +5962,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 157, who: ["admin"], t: "물류비 분석 › 유형별에 '롯데홈쇼핑' 줄 따로 — 여주롯데홈쇼핑 등 롯데 운행이 쿠팡으로 섞여 있던 것" },
   { b: 156, who: ["admin", "center"], t: "신선 구간 넓힘 — 칠곡센터(오가는 운행 모두) · 상차지 시그니처용인점(용인콜드체인) · 용인5 · 용인3.5 · 성남2 · 양지4 · 곤지암 · 부산제타 · 인천11 · 12 · 15 · 31 · 37 · 39 (배차방 냉장 · 냉동 90% 넘는 곳)" },
   { b: 155, who: ["admin"], t: "물류비 분석 › 유형별에 '신선배송(냉장·냉동)' 줄 따로 — 시트에 냉장 · 냉동으로 적힌 차량 + 신선 구간(컬리 · 콜드체인 · NIC …)인데 표시 없는 건(❔). '상온'으로 적힌 건은 일반" },
   { b: 154, who: ["admin", "center", "vendor", "store"], t: "목록이 1,000줄을 넘으면 뒤쪽이 잘리던 문제 고침 — 본사 화면 지난달 물류비 · 점검 · 대장(예: 11월이 5천만원으로 보이던 것), 더한물류 · 센터 · 매장 목록도 끝까지 받음" },
