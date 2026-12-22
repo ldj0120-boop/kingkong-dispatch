@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "157";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "158";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -899,6 +899,17 @@ function viewCost(v) {
 //  X = { st: 상태, cache: {}, fetch(from, to) → 운임 줄, onIds(줄들, 제목), who: "admin" | "center" }
 // 집계 칸을 누르면 그 건들 목록(본사) — 줄을 누르면 그 건 편집 화면. 사이트 전체 공통
 function admIds(L, title) { if (!L || !L.length) return toast("해당하는 건이 없습니다"); costListSheet(L, title, async (d, w) => { const full = S.rowsAll.find(x => x.id === d.id) || (await Admin.list(d.run_date, d.run_date)).find(x => x.id === d.id); if (full) { w.remove(); openEdit(full); } }); }
+// b158: 물류비 유형(거래처) — 사용자 확인(12/22): 컬리 · 트레이더스 · 서비스솔루션 · 롯데 · 11번가 · 현대 · 배민 · 벤더 · 판교복지관 · 부산제타는 쿠팡과 따로,
+//   조르다(용인3용인5) · 광명GIDC 등은 기타, 착불은 가맹점 출고, 시그니처용인점(용인콜드체인) 출발은 우리 콜드체인센터, 쿠팡 신선은 신선배송
+const CB_KIND_RULES = [[/착불|작불/, "가맹점 출고(착불)"], [/롯데/, "롯데홈쇼핑"], [/현대홈쇼핑/, "현대홈쇼핑"], [/트레이더스/, "트레이더스"], [/11번가/, "11번가"], [/컬리/, "컬리"], [/배민/, "배민"],
+  [/서비스솔루션/, "서비스솔루션"], [/화인통상|오진상사|세민무역|서연어패럴|세윤|엠투엠|에프엔엔|JC패션|라인물류|라인중부/, "벤더(사입처)"], [/판교복지관/, "판교복지관"], [/부산제타/, "부산제타"],
+  [/조르다|용인3\s*용인5|광명|삼성전자|수원영통|서울강북|서울수유리|서울장안동|서울중구|영인면|유방동|죽백동|초월신세계/, "기타"]];
+function cbKind(d) {
+  const l = `${d.from_place || ""} ${d.to_place || ""}`, r = CB_KIND_RULES.find(([re]) => re.test(l)); if (r) return r[1];
+  if (/^(시그니처용인점|용인콜드체인)/.test(String(d.from_place || "").trim())) return "콜드체인센터 출고";
+  if (d.type === "coupang" && coldOf(d)) return "쿠팡 신선(냉장·냉동)";
+  return TYPES[d.type]?.short || d.type || "(미기재)";
+}
 const CB_DIM = [["day", "일별"], ["week", "주별"], ["month", "월별"], ["item", "건별"], ["store", "매장별"], ["lane", "구간별"], ["type", "유형별"], ["from", "상차지별"], ["ton", "톤수별"], ["extra", "추가운임별"], ["driver", "기사별"]];
 const CB_EXTRA = { wait: "대기료", via: "경유비", etc: "기타 추가(수작업 · 야간 등)", none: "추가 없음" };
 const monStart = s => { const d = new Date(s + "T00:00:00"), w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
@@ -923,7 +934,7 @@ function cbKeys(st, lo, hi) {   // 0원인 날 · 주 · 달도 줄로 보이게
 const cbTon = d => d.vehicle_ton ? +d.vehicle_ton + "톤" : "미기재";
 function cbKeyOf(st, d, dim = st.dim) {
   return dim === "day" ? d.run_date : dim === "week" ? monStart(d.run_date) : dim === "month" ? d.run_date.slice(0, 7) : dim === "store" ? (storeOf(d) || "(미기재)")
-    : dim === "type" ? (/롯데/.test(`${d.from_place || ""} ${d.to_place || ""}`) ? "롯데홈쇼핑" : coldOf(d) ? "신선배송(냉장·냉동)" : TYPES[d.type]?.short || d.type || "(미기재)") :   /* b157: 롯데홈쇼핑 운행은 쿠팡이 아님 — 따로 */   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
+    : dim === "type" ? cbKind(d) :   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
     : dim === "extra" ? CB_EXTRA[extraKind(d)] : dim === "driver" ? (d.driver_name || "(미배차)") : `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place}`;
 }
 function cbLabel(st, k, dim = st.dim) {
@@ -5962,6 +5973,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 158, who: ["admin"], t: "물류비 분석 › 유형별을 거래처로 나눔 — 쿠팡 · 쿠팡 신선 · 센터/본사 · 콜드체인센터 출고 · 고객배송 · 컬리 · 트레이더스 · 서비스솔루션 · 롯데홈쇼핑 · 판교복지관 · 부산제타 · 벤더 · 11번가 · 현대홈쇼핑 · 배민 · 기타 · 가맹점 출고(착불). 비중 = 총액 대비 점유율" },
   { b: 157, who: ["admin"], t: "물류비 분석 › 유형별에 '롯데홈쇼핑' 줄 따로 — 여주롯데홈쇼핑 등 롯데 운행이 쿠팡으로 섞여 있던 것" },
   { b: 156, who: ["admin", "center"], t: "신선 구간 넓힘 — 칠곡센터(오가는 운행 모두) · 상차지 시그니처용인점(용인콜드체인) · 용인5 · 용인3.5 · 성남2 · 양지4 · 곤지암 · 부산제타 · 인천11 · 12 · 15 · 31 · 37 · 39 (배차방 냉장 · 냉동 90% 넘는 곳)" },
   { b: 155, who: ["admin"], t: "물류비 분석 › 유형별에 '신선배송(냉장·냉동)' 줄 따로 — 시트에 냉장 · 냉동으로 적힌 차량 + 신선 구간(컬리 · 콜드체인 · NIC …)인데 표시 없는 건(❔). '상온'으로 적힌 건은 일반" },
