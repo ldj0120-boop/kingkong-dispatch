@@ -417,7 +417,7 @@ tr.drill.sel td,td.drill-c.sel{background:#E0E7FF!important;font-weight:800}
 
 /* ---------- build 18: 채널 탭 · 지연 카드 · 알림 미리보기 · 노선 템플릿 · 정산표 ---------- */
 .chan-wrap{max-width:1320px;margin:10px auto 0;padding:0 18px}
-.chan-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.chan-bar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .chan{position:relative;text-align:left;border:1px solid var(--line2);background:var(--panel);border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;gap:2px;border-top:4px solid var(--line);min-height:58px}
 .chan b{font-size:15px} .chan small{color:var(--muted);font-size:12px;font-weight:600}
 .chan.c-center{border-top-color:var(--t2)} .chan.c-coupang{border-top-color:var(--t1)} .chan.c-delivery{border-top-color:var(--t3)}
@@ -460,7 +460,7 @@ tr.drill.sel td,td.drill-c.sel{background:#E0E7FF!important;font-weight:800}
 .tpl-main b{font-size:15px} .tpl-main small{color:var(--muted);font-weight:600} .tpl .pin{color:#D97706}
 .tpl-act{display:flex;gap:4px;padding:4px 8px 8px} .tpl-act .btn{min-height:32px;padding:4px 10px}
 .st-tbl tr.sub td{background:var(--panel2);font-weight:800} .st-tbl tr.grand td{background:#FFEFED;font-weight:900;border-top:2px solid var(--line)}
-@media (max-width:700px){ .chan-bar{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:700px){ .chan-bar{grid-template-columns:repeat(3,minmax(0,1fr))} }
 .bulk-drop{border:2px dashed var(--brand);background:var(--brand-soft);border-radius:16px;padding:22px 16px;text-align:center;display:flex;flex-direction:column;gap:6px;cursor:pointer}
 .bulk-drop b{font-size:16px} .bulk-drop span{color:var(--muted);font-size:13px} .bulk-drop.drop-on{background:#DCDDFF;border-style:solid}
 .deadline-note{background:#FEF3C7;color:#5C3B00;border-radius:12px;padding:8px 12px;font-size:13.5px;margin-top:8px}
@@ -1039,11 +1039,13 @@ details.m-day[open]>summary{margin-bottom:2px}
 .cb-monpick{display:inline-flex;gap:4px;align-items:center}.cb-monpick select.fchip{appearance:auto;padding-right:6px}.cb-monpick select.fchip.on{background:var(--ink-btn);border-color:var(--ink-btn);color:#fff}
 /* b166 */
 .cb-chanwarn{margin:8px 0;padding:10px 12px;border-radius:10px;background:#FEF3C7;color:#78350F;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* b167 */
+.chan.c-fresh{border-top-color:#0EA5E9} .chan.c-other{border-top-color:#A855F7}
 </style>
 <script src="config.js?b=33"></script>
 </head>
 <body>
 <div id="app"></div>
-<script src="app.js?b=166"></script>
+<script src="app.js?b=167"></script>
 </body>
 </html>

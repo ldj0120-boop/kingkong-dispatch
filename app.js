@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "166";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "167";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -859,7 +859,7 @@ function viewCost(v) {
     S.cb ||= { st: cbState(), cache: {} };
     const cbKey = S.chan || ""; if (S.cb.key !== cbKey) { S.cb.key = cbKey; S.cb.cache = {}; }
     costByCard($("#cb-card", v), { st: S.cb.st, cache: S.cb.cache, noType: true, title: S.chan ? CHANNELS.find(x => x[0] === S.chan)[1] : "",
-      fetch: async (f, t) => (await Admin.costList(f, t)).filter(d => adminScope(d) && (!S.chan || d.type === S.chan)), onIds: admIds });
+      fetch: async (f, t) => (await Admin.costList(f, t)).filter(d => adminScope(d) && chanOk(d)), onIds: admIds });
     return;
   }
   v.innerHTML = `<div class="grid">${ctab}
@@ -5386,20 +5386,24 @@ function bindReconcile(v) {
 //   킹콩 내부물류 = center(--t2) · 쿠팡 전용 = coupang(--t1) · 고객 직배송 = delivery(--t3). 색 · 상태값은 그대로.
 // [충돌 알림 및 개선 제안] 고객 직배송은 1단계 범위(inScope) 밖이라 관리자 화면에서 숨겨져 있었음 →
 //   관리자 화면에서 '조회'만 열고(채널 탭 · 정산표), 매장이 직접 요청하는 화면(STORES_OPEN)은 2단계까지 잠금 유지.
-const CHANNELS = [["", "전체", ""], ["center", "킹콩 내부물류", "center"], ["coupang", "쿠팡 전용", "coupang"], ["delivery", "고객 직배송", "delivery"]];
-const CHAN_SRC = { center: "킹콩배차방", coupang: "쿠팡배차방", delivery: "매장 배송요청방" };
+// b167: 채널을 거래처 기준으로 — 쿠팡 전용 = 쿠팡(일반)만, 신선 전용 = 배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리, 기타 거래처 = GS · 롯데 · 트레이더스 …(사용자 요청 12/22)
+const CHANNELS = [["", "전체", ""], ["center", "킹콩 내부물류", "center"], ["coupang", "쿠팡 전용", "coupang"], ["fresh", "신선 전용", "fresh"], ["other", "기타 거래처", "other"], ["delivery", "고객 직배송", "delivery"]];
+const CHAN_SRC = { center: "센터 · 매장 이동", coupang: "쿠팡 센터", fresh: "배민 · 쿠팡신선 · 콜드체인 · 컬리", other: "GS · 롯데 · 트레이더스 등", delivery: "매장 배송요청방" };
+const CHAN_FRESH = new Set(["배민", "쿠팡 신선(냉장·냉동)", "콜드체인센터 출고", "컬리"]), CHAN_IN = new Set(["센터/본사", "센터이관", "김해점→센터", "김해점→동김해점", "제주건", "가맹점 출고(착불)"]);
+function chanOf(d) { if (!d) return ""; if (d.type === "delivery") return "delivery"; const k = cbKind(d); return CHAN_FRESH.has(k) ? "fresh" : k === "쿠팡" ? "coupang" : CHAN_IN.has(k) ? "center" : "other"; }
+const chanOk = d => !S.chan || chanOf(d) === S.chan;
 const adminScope = d => inScope(d) || d.type === "delivery";
-const VIEW_TYPES = () => S.chan ? [S.chan] : ["coupang", "center", "delivery"];
+const VIEW_TYPES = () => ["coupang", "center", "delivery"];   // b167: 채널이 거래처 기준이라 줄은 chanOk로 거르고 유형은 전부
 const typeColor = tp => `var(--t${Object.keys(TYPES).indexOf(tp) + 1})`;
 S.chan = (() => { try { return localStorage.getItem("kk_chan") || ""; } catch (_) { return ""; } })();
 function applyChan() {
   const raw = S.rowsRaw || [];
-  S.rowsAll = S.chan ? raw.filter(d => d.type === S.chan) : raw;
+  S.rowsAll = S.chan ? raw.filter(chanOk) : raw;
   S.rows = S.rowsAll.filter(d => monthOf(d.run_date) === S.month);
 }
 function chanBarHtml() {
   const raw = (S.rowsRaw || []).filter(d => monthOf(d.run_date) === S.month), late = lateAlerts(S.rowsRaw || []);
-  return `<div class="chan-bar" role="tablist" aria-label="배차 채널">${CHANNELS.map(([k, l, tp]) => { const n = k ? raw.filter(d => d.type === k).length : raw.length, a = late.filter(x => !k || x.d.type === k).length;
+  return `<div class="chan-bar" role="tablist" aria-label="배차 채널">${CHANNELS.map(([k, l, tp]) => { const n = k ? raw.filter(d => chanOf(d) === k).length : raw.length, a = late.filter(x => !k || chanOf(x.d) === k).length;
     return `<button role="tab" class="chan ${tp ? "c-" + tp : ""}" data-chan="${k}" aria-selected="${S.chan === k}"><b>${l}</b><small>${k ? esc(CHAN_SRC[k]) + " · " : ""}${n.toLocaleString()}건</small>${a ? `<span class="chan-alert" title="지연 · 미배차">${a}</span>` : ""}</button>`; }).join("")}</div>`;
 }
 function bindChanBar(root) {
@@ -5538,7 +5542,7 @@ async function bindTpl(v, addToBasket) {
   const grid = $("#tpl-grid", v); if (!grid) return;
   let L = [];
   try { L = (await Tpl.list()).filter(t => adminScope(t) && (t.type !== "delivery")); } catch (e) { grid.innerHTML = `<span class="muted">노선 템플릿을 불러오지 못했습니다 — ${esc(e.message)}${/route_templates/.test(e.message) ? " (Supabase에 build 18 SQL을 실행해야 합니다)" : ""}</span>`; return; }
-  if (S.chan) L = L.filter(t => t.type === S.chan);
+  if (S.chan && TYPES[S.chan]) L = L.filter(t => t.type === S.chan);
   L.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.uses || 0) - (a.uses || 0));
   grid.innerHTML = L.map(t => `<div class="tpl t-${t.type}" data-tpl="${t.id}"><button type="button" class="tpl-main" data-tadd="${t.id}" title="목록에 담기">
       <span class="row" style="gap:4px">${typeTag(t.type)}${t.pinned ? '<span class="pin">★</span>' : ""}</span><b>${esc(t.from_place)} → ${esc(t.to_place)}</b><small>${esc(carWant(t) || "차종 미지정")}${t.plt_qty != null ? ` · ${t.plt_qty}plt` : ""}${t.temp !== "상온" ? " · " + esc(t.temp) : ""}${t.uses ? ` · ${t.uses}회` : ""}</small></button>
@@ -5554,7 +5558,7 @@ async function bindTpl(v, addToBasket) {
   $("#tpl-add", v).onclick = () => openTplEdit(null, () => bindTpl(v, addToBasket));
 }
 function openTplEdit(t, done) {
-  const x = t ? { ...t } : { type: S.chan && S.chan !== "delivery" ? S.chan : "coupang", from_place: "", to_place: "", vehicle_ton: 11, vehicle_body: "윙", plt_qty: null, temp: "상온" };
+  const x = t ? { ...t } : { type: S.chan && TYPES[S.chan] && S.chan !== "delivery" ? S.chan : "coupang", from_place: "", to_place: "", vehicle_ton: 11, vehicle_body: "윙", plt_qty: null, temp: "상온" };
   const bg = document.createElement("div"); bg.className = "drawer-bg"; bg.style.zIndex = 60;
   const m = document.createElement("div"); m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "노선 템플릿");
   m.innerHTML = `<header><h3>${t ? "노선 고치기" : "노선 추가"}</h3><button class="btn ghost" data-x aria-label="닫기">✕</button></header><div class="body"><div class="fields">
@@ -5634,7 +5638,7 @@ async function drawSettleTable(v) {
   S.stLast = { G, all, rows };
   const DL = []; const tr = (r, cls = "", first = "") => `<tr class="${cls} drill" data-sti="${DL.push(r.L || rows.filter(d => settleCounted(d, st.only) && VIEW_TYPES().includes(d.type))) - 1}" title="누르면 그 건들"><td>${first}</td><td>${esc(r.store ?? "")}</td><td class="r num">${r.n.toLocaleString()}</td><td class="r num">${r.plt ? r.plt.toLocaleString() : ""}</td><td class="r num">${won(r.base)}</td><td class="r num">${r.extra ? won(r.extra) : ""}</td><td class="r num">${r.ret ? won(r.ret) : ""}</td><td class="r num"><b>${won(r.sum)}</b></td><td class="r num">${won(r.sum * 0.1)}</td><td class="r num">${won(r.sum * 1.1)}</td><td class="r">${r.nofare ? `<span style="color:var(--bad)">금액 빈 ${r.nofare}</span>` : ""}${r.conf ? ` <span class="muted">확정 ${r.conf}</span>` : ""}</td></tr>`;
   box.innerHTML = `<div class="tbl-wrap" style="max-height:70vh"><table class="tbl st-tbl"><thead><tr><th>채널</th><th>매장 · 하차지</th><th class="r">건수</th><th class="r">PLT</th><th class="r">기본운임</th><th class="r">추가운임</th><th class="r">회차</th><th class="r">공급가액</th><th class="r">세액</th><th class="r">합계</th><th class="r">확인</th></tr></thead><tbody>
-    ${G.map(g => g.lines.map((r, i) => tr(r, "", i ? "" : `<span class="tag t-${g.ch}">${esc(CHANNELS.find(c => c[0] === g.ch)[1])}</span>`)).join("") + tr({ ...g.tot, store: "소계", L: g.lines.flatMap(x => x.L) }, "sub")).join("") || `<tr><td colspan="11" class="empty">이 기간에 정산할 운행이 없습니다</td></tr>`}
+    ${G.map(g => g.lines.map((r, i) => tr(r, "", i ? "" : `<span class="tag t-${g.ch}">${esc((TYPES[g.ch]?.short || g.ch))}</span>`)).join("") + tr({ ...g.tot, store: "소계", L: g.lines.flatMap(x => x.L) }, "sub")).join("") || `<tr><td colspan="11" class="empty">이 기간에 정산할 운행이 없습니다</td></tr>`}
     ${G.length ? tr({ ...all, store: "총계" }, "grand", "전체") : ""}</tbody></table></div>
     <p class="hint">${CFG.APP_ONLY_SETTLE ? "<b>앱에 등록된 건만</b> · " : "구글시트에서만 들어온 줄 포함(테스트 기간) · "}${dLabel(st.from)} ~ ${dLabel(st.to)} · ${st.only === "confirmed" ? "정산 확정 건만" : "운행 완료 · 본사 확인 · 정산 확정 건(취소 건은 회차비만)"} · 매장 = 하차지(고객 직배송은 출고 매장) · 부가세 10% · 줄을 누르면 그 건들</p>`;
   $$("tr[data-sti]", box).forEach(t => t.onclick = () => { const L = DL[+t.dataset.sti], c = t.children; admIds(L, `${c[0].innerText.trim() || ""} ${c[1].innerText.trim()} · ${dLabel(st.from)} ~ ${dLabel(st.to)} — ${L.length}건`.trim()); });
@@ -5648,14 +5652,14 @@ async function exportSettleXlsx(btn) {
     hr.eachCell(c => { c.font = { bold: true, name: XL.font }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.blue } }; c.alignment = { horizontal: "center" }; c.border = { bottom: { style: "thin" } }; });
     const put = (ch, r, fill) => { const row = ws.addRow([ch, r.store, r.n, r.plt || null, r.base, r.extra || null, r.ret || null, r.sum, Math.round(r.sum * 0.1), Math.round(r.sum * 1.1)]);
       row.eachCell((c, i) => { c.font = { name: XL.font, bold: !!fill }; if (i >= 3) c.numFmt = "#,##0"; if (fill) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } }; }); };
-    L.G.forEach(g => { const nm = CHANNELS.find(c => c[0] === g.ch)[1]; g.lines.forEach((r, i) => put(i ? "" : nm, r)); put(nm + " 소계", { ...g.tot, store: "" }, XL.gray); });
+    L.G.forEach(g => { const nm = (TYPES[g.ch]?.short || g.ch); g.lines.forEach((r, i) => put(i ? "" : nm, r)); put(nm + " 소계", { ...g.tot, store: "" }, XL.gray); });
     if (L.G.length) put("총계", { ...L.all, store: "" }, XL.pink);
     ws.columns = [16, 22, 8, 8, 14, 12, 12, 15, 13, 15].map(w => ({ width: w }));
     const det = wb.addWorksheet("상세");
     const dh = det.addRow(["#", "운행일", "채널", "상차지", "하차지 · 매장", "PLT", "톤", "차종", "기사", "차량번호", "기본운임", "추가운임", "추가 사유", "회차", "청구 합계", "상태", "운임 변동 사유"]);
     dh.eachCell(c => { c.font = { bold: true, name: XL.font }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.blue } }; });
     L.rows.filter(d => settleCounted(d, st.only) && VIEW_TYPES().includes(d.type)).sort((a, b) => a.run_date.localeCompare(b.run_date) || a.id - b.id).forEach(d => {
-      const r = det.addRow([d.id, xlDate(d.run_date), CHANNELS.find(c => c[0] === d.type)[1], d.from_place, storeOf(d), d.plt_qty, d.vehicle_ton, d.vehicle_body, d.driver_name, d.vehicle_no, d.base_fare, +d.extra_fare || null, d.extra_reason, d.return_fare, cost(d), STATUS[d.status], d.variance_reason || ""]);
+      const r = det.addRow([d.id, xlDate(d.run_date), (TYPES[d.type]?.short || d.type), d.from_place, storeOf(d), d.plt_qty, d.vehicle_ton, d.vehicle_body, d.driver_name, d.vehicle_no, d.base_fare, +d.extra_fare || null, d.extra_reason, d.return_fare, cost(d), STATUS[d.status], d.variance_reason || ""]);
       r.getCell(2).numFmt = "yyyy-mm-dd"; [11, 12, 14, 15].forEach(i => r.getCell(i).numFmt = "#,##0"); r.font = { name: XL.font }; });
     det.columns = [7, 12, 14, 14, 16, 6, 6, 9, 10, 13, 12, 11, 16, 11, 13, 10, 20].map(w => ({ width: w }));
     const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a");
@@ -5994,6 +5998,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 167, who: ["admin"], t: "채널 칸을 거래처 기준으로 — 쿠팡 전용은 쿠팡만, [신선 전용] 새로(배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리), [기타 거래처] 새로(GS · 롯데 · 트레이더스 · 서비스솔루션 · 코렐 …), 킹콩 내부물류는 센터 · 매장 이동" },
   { b: 166, who: ["admin"], t: "물류비 — 위 채널 칸(킹콩 내부물류 등)이 골라져 있으면 물류비 칸 맨 위에 '이 채널만 보는 중' 알림 + [전체 채널 보기] (11월 · 3개월 합계가 적게 보이던 원인)" },
   { b: 165, who: ["admin", "center"], t: "물류비 기간에 [📆 달 고르기] — 11월 · 10월처럼 한 번에 고르고 ◀ ▶로 앞뒤 달 이동(직접 기간도 그대로)" },
   { b: 164, who: ["admin"], t: "물류비 유형별 — 용인3 · 용인5(조르다 = 차량 장비)는 쿠팡 신선, 부산제타는 롯데제타, 로지스포트는 컬리, 초월신세계는 신세계, 삼성전자수원은 삼성" },
@@ -8238,7 +8243,7 @@ async function sumFill(box, role) {
     } else {
       const R = S.rowsAll.filter(live), late = lateAlerts(S.rowsRaw || []), tod = R.filter(d => d.run_date === t), noCar = R.filter(d => d.status === "requested" && d.run_date >= t && d.run_date <= tm);
       h += sumBox("📅", "오늘 운행", `<div class="sum-bigs">${sumBig(tod.length, "대", `오늘 · ${sumPlt(tod)} PLT`, "in")}${sumBig(noCar.length, "건", "차 아직 안 잡힘(오늘·내일)", noCar.length ? "warn" : "")}${sumBig(late.length, "건", "지연 · 미배차", late.length ? "warn" : "")}</div>
-        <div class="sum-sub">${CHANNELS.filter(c => c[0]).map(([k, l]) => `${esc(l)} <b>${tod.filter(d => d.type === k).length}</b>`).join(" · ")}</div>`);
+        <div class="sum-sub">${CHANNELS.filter(c => c[0]).map(([k, l]) => `${esc(l)} <b>${tod.filter(d => chanOf(d) === k).length}</b>`).join(" · ")}</div>`);
       const M = S.rowsAll.filter(d => d.run_date >= m0 && d.run_date <= t && counted(d)), estF = cbEstBuilder(S.rowsAll); M.forEach(d => { d._est = cbEligible(d) ? estF(d) : null; });
       const was = CB_EST_ON; CB_EST_ON = true; const A = cbAgg(M); CB_EST_ON = was;
       h += sumBox("💰", `${+t.slice(5, 7)}월 물류비 (오늘까지)`, `<div class="sum-bigs">${sumBig(man(A.conf + A.est), "원", "확정 + 예상", "hl")}${sumBig(man(A.conf), "원", "확정(금액 들어옴)")}${sumBig(man(A.est), "원", `예상 ≈ ${A.nest}건`, "est")}</div>
