@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "173";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "174";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -58,6 +58,7 @@ const billed = d => (+d.base_fare || 0) + (+d.extra_fare || 0);
 const toastStay = msg => { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); return t; };
 const toast = msg => { document.querySelectorAll(".toast:not(.act)").forEach(x => x.remove()); const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); };
 const typeTag = t => `<span class="tag t-${t}">${esc(TYPES[t]?.short || t)}</span>`;
+const kindTag = d => { try { const c = chanOf(d); return `<span class="tag kt-${c}" title="거래처 구분(유형별 · 채널 칸과 같은 기준)">${esc(cbKind(d).replace(/\(냉장·냉동\)/, ""))}</span>`; } catch (_) { return typeTag(d.type); } };   // b174: 물류비 이상 카드에 배차 유형 대신 거래처
 const stTag = s => `<span class="st ${s}">${esc(STATUS[s] || s)}</span>`;
 const monthOf = s => (s || "").slice(0, 7);
 
@@ -5865,7 +5866,7 @@ function costAlertHtml(A) {
   let fold = false; try { fold = localStorage.getItem("kk_ca_fold") === "1"; } catch (_) {}
   return `<section class="late-strip cost-strip${fold ? " folded" : ""}" aria-label="물류비 이상 알림"><header><b>⚠ 물류비 이상 ${A.length}건</b><span class="muted">영향 금액 약 ${won(imp)}원 · ${Object.entries(by).map(([k, L]) => `${ANOM_LABEL[k]} ${L.length}`).join(" · ")}</span><span class="sp"></span><button class="btn sm" id="ca-all">대장에서 모두 보기</button><button type="button" class="btn sm ca-fold" data-cafold aria-label="접기 · 펼치기"><span class="f-on">접기 ▲</span><span class="f-off">펼치기 ▼</span></button></header>
     <div class="late-cards">${A.slice(0, 8).map(x => `<article class="late-card k-${x.k === "return" || x.k === "lowload" ? "load" : "wait"}" data-ca="${x.d.id}" tabindex="0" role="button">
-      <div class="row" style="justify-content:space-between;gap:6px"><b class="late-k">${esc(x.t)}</b>${typeTag(x.d.type)}</div>
+      <div class="row" style="justify-content:space-between;gap:6px"><b class="late-k">${esc(x.t)}</b>${kindTag(x.d)}</div>
       <div class="kroute">${x.k === "store" ? `${esc(x.d.to_place)} (매장 전체)` : `${esc(x.d.from_place)} → ${esc(x.d.type === "delivery" ? "고객" : x.d.to_place)}`}</div>
       <div class="kmeta">#${x.d.id} · ${dLabel(x.d.run_date)}${x.d.vehicle_ton ? ` · ${x.d.vehicle_ton}톤` : ""}${x.d.plt_qty != null ? ` · ${x.d.plt_qty}PLT` : ""} · ${x.d.origin === "sheet" ? "시트" : "앱"}</div>
       <div class="late-why">${esc(x.why)}</div>
@@ -6006,6 +6007,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 174, who: ["admin"], t: "물류비 이상 카드 — 오른쪽 위 표시를 '쿠팡'(배차 유형) 대신 거래처(GS리테일 · 서비스솔루션 · 쿠팡 신선 …)로. 카드는 위 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)에 맞는 건만" },
   { b: 173, who: ["center", "vendor", "store", "admin"], t: "센터 · 더한물류 · 매장 화면이 '불러오기 실패: mk(...).range'로 안 열리던 것 고침(b154 실수)" },
   { b: 172, who: ["admin", "center", "vendor", "store"], t: "속도 — 본사 화면이 받는 운행을 지난달 앞 40일 → 7일로 줄임(약 3,300줄 → 2,000줄), 1,000줄 넘는 목록은 한꺼번에 받기, 채널 구분 계산은 줄마다 한 번만" },
   { b: 171, who: ["admin", "center", "vendor", "store"], t: "사이트 전체 표 — 머리글 칸(합계 · 건수 · PLT 등)을 누르면 큰 순으로 정렬, 한 번 더 누르면 작은 순. 합계 줄은 맨 아래 그대로" },
