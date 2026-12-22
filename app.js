@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "174";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "175";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -3473,7 +3473,7 @@ new MutationObserver(() => moreBadge()).observe(document.getElementById("app") |
 // b82: 진천센터(총괄) — 이번 달 물류비 이상 건수(30분마다) · 새로 생기면 알림
 async function centerCostCheck(force) {
   if (!Center.hub || (!force && CT.costAt && Date.now() - CT.costAt < 30 * 60 * 1000)) return; CT.costAt = Date.now();
-  try { const H = await Center.cost(), t = today(), R = H.filter(d => d.run_date >= t.slice(0, 7) + "-01" && d.run_date <= t && counted(d)), A = costAnomalies(R, H);
+  try { const H = (await Center.cost()).filter(d => !CT.ch || chanOf(d) === CT.ch), t = today(), R = H.filter(d => d.run_date >= t.slice(0, 7) + "-01" && d.run_date <= t && counted(d)), A = costAnomalies(R, H);
     const key = "kk_cost_seen_" + Center.name; let seen = null; try { seen = JSON.parse(localStorage.getItem(key) || "null"); } catch (_) {}
     const ids = A.map(x => x.k + ":" + (x.d ? x.d.id : x.t)), fresh = A.filter((x, i) => seen && !seen.includes(ids[i]) && !["nofare", "store", "small", "trend"].includes(x.k));
     if (fresh.length) alertLocal("물류비 이상", `새 ${fresh.length}건 — ${fresh.slice(0, 2).map(x => x.t).join(" · ")}`);
@@ -3541,11 +3541,16 @@ const isMine = d => d.orderer === Center.name && (!CT.me || !d.requested_by || d
 const costOk = d => { const n = Center.name; if (Center.hub) return true; if (/콜드체인/.test(n)) return (!!d.tote && d.to_place === n) || (d.orderer === n && ["냉장", "냉동"].includes(d.temp)); return d.orderer === n || d.to_place === n; };
 const costScopeTxt = () => Center.hub ? "진천센터 총괄 — 전체 물류비" : /콜드체인/.test(Center.name) ? `${Center.name}가 요청한 냉장 · 냉동 차량 + 토트박스 회수 차량만` : `${Center.name}가 요청한 건 + ${Center.name}로 입고된 건`;
 const cbase = () => (Center.hub && CT.cf) || Center.name;
-const ctFilter = L => !(Center.hub && CT.cf) ? L : L.filter(d => [d.from_place, d.to_place].includes(CT.cf) || (d.orderer === CT.cf));
+const ctFilter = L => (!(Center.hub && CT.cf) ? L : L.filter(d => [d.from_place, d.to_place].includes(CT.cf) || (d.orderer === CT.cf))).filter(d => !CT.ch || chanOf(d) === CT.ch);
+// b175: 센터 화면에도 본사와 같은 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)
+CT.ch = (() => { try { const c = localStorage.getItem("kk_ct_chan") || ""; return ["fresh", "other", "delivery"].includes(c) ? c : ""; } catch (_) { return ""; } })();
+const ctChanBar = () => { const L = !(Center.hub && CT.cf) ? (CT.all || []) : (CT.all || []).filter(d => [d.from_place, d.to_place].includes(CT.cf) || d.orderer === CT.cf);
+  return `<div class="chan-bar ct-chan" role="tablist" aria-label="거래처 채널">${CHANNELS.map(([k, l, tp]) => `<button role="tab" type="button" class="chan ${tp ? "c-" + tp : ""}" data-ctch="${k}" aria-selected="${(CT.ch || "") === k}"><b>${l}</b><small>${k ? esc(CHAN_SRC[k]) + " · " : ""}${(k ? L.filter(d => chanOf(d) === k).length : L.length).toLocaleString()}건</small></button>`).join("")}</div>`; };
+const bindCtChan = () => $$("[data-ctch]").forEach(b => b.onclick = () => { CT.ch = b.dataset.ctch; try { localStorage.setItem("kk_ct_chan", CT.ch); } catch (_) {} CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; CT.costA = null; centerRender(); centerCostCheck(true); });
 const hubBar = () => Center.hub && (Center.centers || []).length > 1 ? `<div class="hub-bar" role="group" aria-label="센터 고르기"><span>통합 관제</span><button type="button" data-hub="" aria-pressed="${!CT.cf}">전체 센터</button>${Center.centers.map(c => `<button type="button" data-hub="${esc(c)}" aria-pressed="${CT.cf === c}">${esc(c)}${CT.all ? ` <small>${CT.all.filter(d => ["requested", "assigned"].includes(d.status) && [d.from_place, d.to_place].includes(c)).length}</small>` : ""}</button>`).join("")}</div>` : "";
-const bindHubBar = () => $$("[data-hub]").forEach(b => b.onclick = () => { CT.cf = b.dataset.hub; CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; centerRender(); });
+const bindHubBar = () => { bindCtChan(); $$("[data-hub]").forEach(b => b.onclick = () => { CT.cf = b.dataset.hub; CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; centerRender(); }); };
 function centerRender() {
-  if (CT.view === "desk") { centerDesk(); const t = $(".top-in"); if (t && hubBar()) { t.insertAdjacentHTML("afterend", hubBar()); bindHubBar(); } return; }
+  if (CT.view === "desk") { centerDesk(); const t = $(".top-in"); if (t) { t.insertAdjacentHTML("afterend", hubBar() + ctChanBar()); bindHubBar(); } return; }
   setTheme("mobile");
   const n = cbase(), R = CT.rows, act = d => ["requested", "assigned"].includes(d.status);
   const DL = R.filter(d => d.type === "delivery");
@@ -3555,7 +3560,7 @@ function centerRender() {
   const open = FXL ? FXL : L.filter(act), fin = FXL ? [] : L.filter(d => !act(d));
   const TD = centerTodos(), FX = TD.find(x => x.k === CT.focus);
   app.innerHTML = `<div class="m">
-    <div class="m-head store" data-todo-host="center"><div class="who">킹콩 · ${esc(Center.name)}${Center.hub && CT.cf && CT.cf !== Center.name ? ` › <b>${esc(CT.cf)}</b>` : ""}${modeTag()}${CT.me ? ` · ${esc(CT.me)}` : ""}</div><div class="ttl">${Center.hub ? "센터 통합 관제" : "센터 배차"}</div>${hubBar()}
+    <div class="m-head store" data-todo-host="center"><div class="who">킹콩 · ${esc(Center.name)}${Center.hub && CT.cf && CT.cf !== Center.name ? ` › <b>${esc(CT.cf)}</b>` : ""}${modeTag()}${CT.me ? ` · ${esc(CT.me)}` : ""}</div><div class="ttl">${Center.hub ? "센터 통합 관제" : "센터 배차"}</div>${hubBar()}${ctChanBar()}
       ${todoHtml(TD, `배차 기다림 ${R.filter(d => d.status === "requested").length} · 배차 완료 ${R.filter(d => d.status === "assigned").length} · 오늘 ${R.filter(d => d.run_date === today() && d.status !== "canceled").length}건`)}
       <button class="po-entry cost-entry" id="g-cost" type="button"><span class="po-ic" aria-hidden="true">💰</span><span><b>물류비</b><small>월별 · 건별 · 조건별 · 기간별 · 엑셀 다운로드</small></span><i aria-hidden="true">›</i></button>
       <div class="quick2"><button class="btn primary" id="g-out" type="button"><b>출고 요청</b><small>${esc(n)} → 매장</small></button><button class="btn" id="g-in" type="button"><b>입고 요청</b><small>다른 곳 → ${esc(n)}</small></button></div>
@@ -3643,7 +3648,7 @@ async function openCenterCost(start = "by") {
     $$("[data-cq]", caBox).forEach(x => x.onclick = async () => { const a = A.find(y => y.d.id === +x.dataset.cq); if (!a) return; x.disabled = true; try { await Center.ask(a.d.id, `[물류비 확인 · ${Center.name}] ${a.t} — ${a.why}. 확인 부탁드립니다.`); toast("더한물류 · 본사에 질문을 남겼습니다"); x.textContent = "질문 보냄"; } catch (er) { toast(er.message); x.disabled = false; } });
     const all = $("#ca-all", caBox); if (all) { all.textContent = "이상 · 절감 전체 보기"; all.onclick = () => tab("ab"); } } else caShow(false);
   const tab = async k => { $$("[data-cct]", el).forEach(b => b.setAttribute("aria-pressed", b.dataset.cct === k)); caShow(k === "by" && !!caBox.innerHTML); if (k === "by") return showBy();
-    $("#cc-b", el).innerHTML = `<p class="muted">불러오는 중…</p>`; if (!H) { try { H = await Center.cost(); } catch (e) { $("#cc-b", el).textContent = e.message; return; } } draw(); };
+    $("#cc-b", el).innerHTML = `<p class="muted">불러오는 중…</p>`; if (!H) { try { H = (await Center.cost()).filter(d => !CT.ch || chanOf(d) === CT.ch); } catch (e) { $("#cc-b", el).textContent = e.message; return; } } draw(); };
   $$("[data-cct]", el).forEach(b => b.onclick = () => tab(b.dataset.cct));
   const draw = () => { const t = today(), [lo, hi] = per === "month" ? [t.slice(0, 7) + "-01", t] : per === "prev" ? [ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1)), ymd(new Date(+t.slice(0, 4), +t.slice(5, 7) - 1, 0))] : [addDays(t, -6), t];
     const R = H.filter(d => d.run_date >= lo && d.run_date <= hi && counted(d)), A = costAnomalies(R, H), SV = costSavings(R, H);
@@ -6007,6 +6012,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 175, who: ["center"], t: "센터 화면에도 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 목록 · 할 일 · 물류비 · 물류비 이상이 그 채널 건만" },
   { b: 174, who: ["admin"], t: "물류비 이상 카드 — 오른쪽 위 표시를 '쿠팡'(배차 유형) 대신 거래처(GS리테일 · 서비스솔루션 · 쿠팡 신선 …)로. 카드는 위 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)에 맞는 건만" },
   { b: 173, who: ["center", "vendor", "store", "admin"], t: "센터 · 더한물류 · 매장 화면이 '불러오기 실패: mk(...).range'로 안 열리던 것 고침(b154 실수)" },
   { b: 172, who: ["admin", "center", "vendor", "store"], t: "속도 — 본사 화면이 받는 운행을 지난달 앞 40일 → 7일로 줄임(약 3,300줄 → 2,000줄), 1,000줄 넘는 목록은 한꺼번에 받기, 채널 구분 계산은 줄마다 한 번만" },
