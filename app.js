@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "177";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "178";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1358,7 +1358,7 @@ function viewNew(v) {
 const FRESH_LANE_RE = /콜드|컬리|신선|배민|냉장|냉동|NIC|조르다|송파센터|부천센터|칠곡센터/;
 // b156: 출발지만으로 신선인 곳 — 킹콩 배차방(카톡) 2026년 배차 중 냉장 · 냉동 표시가 90% 넘는 상차지(시그니처용인점 = 용인콜드체인 옛 이름)
 const FRESH_FROM_RE = /^(시그니처용인점|용인5|용인3(\.?5|\s*용인5)?|성남2|양지4|곤지암(센터|1)?|부산제타|인천(11|12|15|31|37|39))$/;
-function coldOf(d) { if (!d) return ""; const s = [d.vehicle_body, d.temp, d.cargo_note].filter(Boolean).join(" ");
+function coldOf(d) { if (!d) return ""; const s = [d.temp, d.cargo_note].filter(Boolean).join(" ");   // b178: 차량 종류(냉장윙 · 냉동탑)는 안 봄 — 냉동차로 상온 물건 나르는 일이 많음(금왕3 · 시흥3 등)
   if (/냉동/.test(s)) return "fz"; if (/냉장|콜드|신선|칠드/.test(s)) return "rf";
   if (/상온/.test(d.cargo_note || "")) return "";   // b151: 시트 온도 칸에 '상온'(일반 차량)이라고 고른 건 신선 아님
   return d.type !== "delivery" && !d.tote && (FRESH_LANE_RE.test(`${d.from_place || ""} ${d.to_place || ""}`) || FRESH_FROM_RE.test(String(d.from_place || "").trim())) ? "guess" : ""; }
@@ -6018,6 +6018,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 178, who: ["admin", "center"], t: "신선 판정에서 차량 종류(냉장윙 · 냉동탑 등)는 뺌 — 온도(냉장 · 냉동)나 신선 구간으로만. 냉동차로 상온 물건 나른 금왕3 · 시흥3 운행이 쿠팡 신선으로 잡히던 것" },
   { b: 177, who: ["center"], t: "센터 채널 칸을 💰 물류비 창 맨 위로 옮김(본사와 같은 큰 칸 · 전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 금액 · 물류비 이상 · 이상 · 절감이 그 채널 건만. 센터 메인 화면에서는 뺌" },
   { b: 176, who: ["center"], t: "센터 화면 채널 칸을 '통합 관제' 줄과 같은 작은 버튼 줄로(PC 관제판에서 화면 끝까지 큰 칸으로 퍼지던 것)" },
   { b: 175, who: ["center"], t: "센터 화면에도 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 목록 · 할 일 · 물류비 · 물류비 이상이 그 채널 건만" },
