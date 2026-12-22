@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "170";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "171";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5998,6 +5998,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 171, who: ["admin", "center", "vendor", "store"], t: "사이트 전체 표 — 머리글 칸(합계 · 건수 · PLT 등)을 누르면 큰 순으로 정렬, 한 번 더 누르면 작은 순. 합계 줄은 맨 아래 그대로" },
   { b: 169, who: ["admin", "center"], t: "물류비 표 맨 아래 합계 줄 — 위에 확정 금액, 아래에 보라색으로 '예상합계 금액 (N건 포함)'" },
   { b: 168, who: ["admin"], t: "채널 칸 — 쿠팡 전용 · 킹콩 내부물류 칸 없앰. 전체 · 신선 전용 · 기타 거래처 · 고객 직배송만" },
   { b: 167, who: ["admin"], t: "채널 칸을 거래처 기준으로 — 쿠팡 전용은 쿠팡만, [신선 전용] 새로(배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리), [기타 거래처] 새로(GS · 롯데 · 트레이더스 · 서비스솔루션 · 코렐 …), 킹콩 내부물류는 센터 · 매장 이동" },
@@ -8405,5 +8406,27 @@ else { adminBoot(); Live.start(q => { if (S.user && S.refs) remoteRefresh(q, () 
     b.querySelector('[data-pn="later"]').onclick = () => { try { localStorage.setItem("kk_pushnag", String(Date.now() + 3 * 864e5)); } catch (_) {} b.remove(); };
   };
   setTimeout(check, 2500); setInterval(check, 60e3);
+})();
+// b171: 사이트 전체 표 — 머리글 칸을 누르면 그 칸 기준 내림차순(한 번 더 누르면 오름차순). 합계 · 소계 줄은 맨 아래 그대로
+(() => {
+  const SKIP_ROW = tr => tr.classList.contains("grand") || tr.classList.contains("sub") || tr.classList.contains("total") || /^(합계|소계|총계)/.test((tr.cells[0]?.textContent || "").trim());
+  const val = t => { const x = String(t || "").replace(/\s+/g, " ").trim(); if (!x || x === "-" || x === "–") return null;
+    const m = x.replace(/,/g, "").match(/^[≈+]?(-?\d+(?:\.\d+)?)/); return m ? +m[1] : x; };
+  const colOf = (cells, el) => { let n = 0; for (const c of cells) { if (c === el) return n; n += c.colSpan || 1; } return -1; };
+  const cellAt = (r, idx) => { let n = 0; for (const c of r.cells) { const w = c.colSpan || 1; if (idx >= n && idx < n + w) return c; n += w; } return null; };
+  document.addEventListener("click", e => {
+    const th = e.target.closest("thead th"); if (!th || e.target.closest("button,input,select,a,label")) return;
+    const table = th.closest("table"); if (!table || table.dataset.nosort != null || !table.tBodies.length) return;
+    const tb = table.tBodies[0]; if (tb.querySelector("td[rowspan],th[rowspan]")) return;
+    const idx = colOf(th.parentNode.cells, th); if (idx < 0) return;
+    const rows = [...tb.rows], keep = rows.filter(SKIP_ROW), body = rows.filter(r => !SKIP_ROW(r));
+    if (body.length < 2) return;
+    const dir = th.dataset.sd === "desc" ? "asc" : "desc";
+    [...th.parentNode.cells].forEach(c => delete c.dataset.sd); th.dataset.sd = dir;
+    const V = body.map((r, i) => ({ r, i, v: val(cellAt(r, idx)?.textContent) }));
+    V.sort((a, b) => { const x = a.v, y = b.v; if (x == null && y == null) return a.i - b.i; if (x == null) return 1; if (y == null) return -1;
+      const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "ko", { numeric: true }); return (dir === "desc" ? -c : c) || a.i - b.i; });
+    V.forEach(o => tb.appendChild(o.r)); keep.forEach(r => tb.appendChild(r));
+  });
 })();
 })();
