@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "181";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "182";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -783,19 +783,23 @@ async function reload(quiet) {
 }
 const vName = id => (S.refs?.vendors.find(v => v.id === id) || {}).name || (id ? "?" : "미지정");
 
+const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["fb", "개선 요청"], ["access", "접속 현황"]];
+const fbBadge = () => S.fbN ? ` <span class="nav-badge" title="답변 기다리는 개선 요청">${S.fbN}</span>` : "";
 function render() {
-  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["ledger", "통합 대장"], ["settle", "정산"], ["audit", "수정 기록"], ["direct", "직출 알림"], ["fb", "개선 요청"], ["access", "접속 현황"], ["setup", "설정"]];
+  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
+  const setG = !EMBED && SET_TABS.some(([k]) => k === S.tab);   // b182: 수정 기록 · 개선 요청 · 접속 현황은 설정 안으로
   app.innerHTML = `
   <div class="top"><div class="top-in">
     <div class="brand"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span>
       <span>킹콩 물류 배차·정산<small>${esc(CFG.COMPANY || "킹콩백화점")} · 쿠팡 · 센터 · 고객배송 통합 대장 <span class="build-pill">build ${BUILD}</span></small></span></div>
-    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}${k === "fb" && S.fbN ? ` <span class="nav-badge" title="답변 기다리는 요청">${S.fbN}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}${k === "access" && S.accN ? ` <span class="nav-badge live-badge" title="지금 접속 중(본사 · 이 기기 제외)">${S.accN}</span>` : ""}</button>`).join("")}</nav>
+    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) ? 'aria-current="page"' : ""}>${l}${k === "setup" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
     <span class="sp"></span>
     <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)" title="기준 월"><input type="month" aria-label="기준 월" id="month" value="${S.month}" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel)"></label>
     ${EMBED ? `<a class="btn sm" href="${location.pathname}#ledger" target="_blank" rel="noopener">배차 앱 전체 열기 ↗</a>` : ""}${fsHtml()}<button class="btn sm bell" id="a-bell">${bellLabel()}</button><button type="button" class="btn sm" data-acct title="다른 매장 · 센터 화면으로">⇄ 계정 전환</button><button class="btn sm" id="man-btn" title="사용 설명서 · 입력 양식 안내">설명서 · 양식</button>
     ${syncChipHtml()}<span class="mode-badge ${LIVE ? "" : "demo"}" title="${LIVE ? "Supabase 공유 DB에 저장" : PRACTICE ? "실제 데이터와 분리된 연습용 데이터(이 기기에만)" : "이 브라우저에만 저장되는 예시 데이터"}">${LIVE ? esc(S.user.name || S.user.email) + (S.user.org ? " · " + esc(S.user.org) : "") : PRACTICE ? "연습 모드" : "데모 모드"}</span>
   </div></div>
   ${["dash", "cost", "new", "ledger", "settle"].includes(S.tab) ? `<div class="chan-wrap">${chanBarHtml()}</div>` : ""}
+  ${setG ? `<div class="chan-wrap"><nav class="nav nav-sub" aria-label="설정 메뉴">${SET_TABS.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}${k === "fb" ? fbBadge() : ""}${k === "access" && S.accN ? ` <span class="nav-badge live-badge" title="지금 접속 중(본사 · 이 기기 제외)">${S.accN}</span>` : ""}</button>`).join("")}</nav></div>` : ""}
   <main id="view"></main>`;
   bindChanBar(app);
   $$(".nav button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; history.replaceState(null, "", "#" + S.tab); render(); }); bindSyncChip();
@@ -1156,7 +1160,7 @@ function adminTodos(LATE) {
   const t = today(), A = S.rowsAll.filter(d => !d.deleted_at), now = Date.now();
   const openStores = new Set((S.refs.stores || []).filter(x => x.kind !== "center" && x.active !== false && (STORES_OPEN || x.app_open || (CFG.STORE_PILOT || []).includes(x.name))).map(x => x.name));
   return [
-    { k: "wait", label: "배차 안 됨", sub: "오늘 · 내일 운행인데 차량 미등록", L: A.filter(d => d.status === "requested" && d.run_date >= addDays(t, -3) && d.run_date <= addDays(t, 1)) },
+    { k: "wait", label: "배차 안 됨", sub: "3일 전 ~ 내일 운행인데 차량 미등록", L: A.filter(d => d.status === "requested" && d.run_date >= addDays(t, -3) && d.run_date <= addDays(t, 1)) },
     { k: "late", label: "지연 · 마감 넘김", sub: "마감 지난 미등록 · 완료 처리 안 됨", L: [...new Map(LATE.map(x => [x.d.id, x.d])).values()] },
     { k: "ack", label: "센터 확인 안 된 매장 요청", sub: "1시간 넘게 진천센터 [상차 준비 확인] 전", L: A.filter(d => storeReqNeedAck(d) && tms(d.created_at) < now - 3600e3) },
     { k: "rcv", label: "미입고(매장 입고 완료 안 누름)", sub: "운행일 지났는데 매장 확인 없음", L: A.filter(d => d.type !== "delivery" && openStores.has(d.to_place) && !d.received_at && ["assigned", "done", "checked", "confirmed"].includes(d.status) && d.run_date < t && d.run_date >= RCV_FROM) },
@@ -4822,7 +4826,7 @@ function openStaleReqs() {
     b.disabled = true; try { await Admin.setStatus(ids, "canceled", (S.user?.email || "관리자") + " · 지난 요청 정리"); L = L.filter(d => !sel.has(d.id)); sel.clear(); toast(`${ids.length}건을 취소 처리했습니다 — 수정 기록에 남습니다`); draw(); } catch (e) { toast(e.message); b.disabled = false; } };
   draw();
 }
-async function fbAdminCount() { try { const L = await Feedback.list(); S.fb.L = L; S.fbN = L.filter(fbWaiting).length; const it = $('[data-at="fb"]'); if (it) { $(".todo-n", it).textContent = S.fbN; it.classList.toggle("zero", !S.fbN); it.classList.toggle("hot", !!S.fbN); } const b = $('.nav button[data-tab="fb"]'); if (b) b.innerHTML = "개선 요청" + (S.fbN ? ` <span class="nav-badge" title="답변 기다리는 요청">${S.fbN}</span>` : ""); } catch (_) {} }
+async function fbAdminCount() { try { const L = await Feedback.list(); S.fb.L = L; S.fbN = L.filter(fbWaiting).length; const it = $('[data-at="fb"]'); if (it) { $(".todo-n", it).textContent = S.fbN; it.classList.toggle("zero", !S.fbN); it.classList.toggle("hot", !!S.fbN); } const b = $('.nav button[data-tab="fb"]'); if (b) b.innerHTML = "개선 요청" + fbBadge(); const n = $("#nav-fb"); if (n) n.innerHTML = fbBadge(); } catch (_) {} }
 async function viewFeedback(v) {
   v.innerHTML = '<div class="card muted">불러오는 중…</div>'; let L; try { L = await Feedback.list(); } catch (e) { v.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
   S.fb.L = L; S.fbN = L.filter(fbWaiting).length; const f = S.fb;
@@ -6024,6 +6028,8 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 182, who: ["admin"], t: "메뉴 한 줄로 — 수정 기록 · 개선 요청 · 접속 현황은 [설정] 안으로 옮김(기능 그대로)" },
+  { b: 182, who: ["center", "admin"], t: "출고내역서를 다시 올리면 저절로 만든 요청의 수량도 새 파일대로 고침(차가 잡힌 건 · 직접 만든 요청은 그대로) · 품목이 빈 하차지는 1PLT 요청을 만들지 않고 알려 줌 · 하차지 칸에 적은 '본사차량'도 읽어 배차 요청에서 뺌" },
   { b: 181, who: ["store", "center", "vendor", "admin"], t: "PIN 입력 화면 — 들어가는 사이 화면이 바뀌면 안내 문구 대신 화면 오류가 나던 것(제주점 12/22) 고침" },
   { b: 180, who: ["admin", "center"], t: "적재율 — EL18 대형PLT 5톤은 3개가 가득(11톤 이상 6개). 8톤 4 · 3.5톤 2는 추정" },
   { b: 179, who: ["admin", "center"], t: "적재율 낮음 — EL18 대형PLT는 11톤 이상 차에 6PLT가 가득(금왕 · 서비스솔루션 출고 전부, 진천 · 충주센터 출고는 메모의 el18 수량)으로 계산. 14 · 15톤에 6PLT 실은 금왕3 운행이 적재율 낮음으로 뜨던 것" },
@@ -8031,13 +8037,14 @@ function shipStores(raw) { const t = String(raw || "").trim(); if (!t || t.inclu
 // 킹콩 사이트 parseShipmentWorkbook 과 같은 수량 규칙(개별 PLT NO. 행 → (NPLT) → A열 연번 → 1PLT, LOT 한 줄이면 KPP n)
 function parseShipBook(XL, wb) {
   const sheets = wb.SheetNames.filter(n => !/^양식/.test(n) && (/^\d{6,7}/.test(n) || shipDirectSheet(n)));
-  const rows = [], days = new Set(), routes = {}, plts = [];   /* b143: 출고 PLT 목록(센터 출고분 · PLT NO. 있는 줄) */
+  const rows = [], days = new Set(), routes = {}, plts = [], blank = [];   /* b143: 출고 PLT 목록(센터 출고분 · PLT NO. 있는 줄) */
   sheets.forEach(sn => {
     const aoa = XL.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null });
     const date = shipSheetDate(sn) || (shipDirectSheet(sn) ? shipA1Date(aoa, XL) : null); if (!date) return; days.add(date);
     for (let r = 0; r < aoa.length; r++) {
       const row = aoa[r] || []; if (!shipMarker(row[0])) continue;
-      const route = String(row[2] || "").trim(), isDirect = /직\s*출/.test(route) || shipDirectSheet(sn), stores = shipStores(row[1]), manifest = shipManifest(row[3]);
+      const bon = /본사\s*차량/.test(String(row[1] || "")), dest = String(row[1] || "").replace(/[*(\[/·\-]*\s*본사\s*차량\s*[*)\]]*/g, " ").trim(), route0 = String(row[2] || "").trim(), route = bon && !/본사\s*차량/.test(route0) ? route0 + "(본사차량)" : route0;   // b182: 하차지 칸에 적힌 "인천점*본사차량*"도 본사차량으로
+      const isDirect = /직\s*출/.test(route) || shipDirectSheet(sn), stores = shipStores(dest), manifest = shipManifest(row[3]);
       routes[route || "(빈칸)"] = (routes[route || "(빈칸)"] || 0) + 1;
       const catQty = {}; let lastCat = null, lastMode = null, lastCode = null, lastHint = 0, lastCnt = 0, lastRowCnt = 0, lastNoCnt = 0, firstCat = null, lines = 0, lastIsLot = false, lastIndiv = 0, lastRange = false;
       for (let pr = r + 2; pr < aoa.length; pr++) { const p = aoa[pr] || []; if (shipMarker(p[0])) break; if (/^no\.?$/i.test(String(p[0] || "").trim()) || p[1] === 0) continue; if (p[2] != null && String(p[2]).trim() !== "") lines++; }
@@ -8059,13 +8066,14 @@ function parseShipBook(XL, wb) {
         if (lastCat && no !== "" && rem !== "" && !/^\d+$/.test(rem)) lastNoCnt += w;
       }
       flush();
-      if (manifest.total > 0 && !Object.values(catQty).reduce((a, v) => a + v, 0)) catQty[firstCat || "미분류"] = manifest.total;
+      if (manifest.total > 0 && !Object.values(catQty).reduce((a, v) => a + v, 0)) { catQty[firstCat || "미분류"] = manifest.total; if (!lines) stores.forEach(s => blank.push(date + "|" + s)); }   // b182: 품목을 아직 안 적은 칸(D열은 차 번호라 수량이 아님)
+      if (!stores.length && !lines) continue;   // b182: 하차지도 품목도 없는 빈 양식 칸은 세지 않음
       const tgt = stores.length ? stores : ["(하차지 없음)"];
       Object.entries(catQty).forEach(([c, q]) => tgt.forEach(s => rows.push([date, s, isDirect ? "직출" : "센터", route, c, Math.round(q / tgt.length * 100) / 100])));
     }
   });
   const kind = sheets.length && sheets.every(shipDirectSheet) ? "direct_file" : "center";
-  return { kind, days: [...days].sort(), rows, routes, sheetCount: sheets.length, plts };
+  return { kind, days: [...days].sort(), rows, routes, sheetCount: sheets.length, plts, blank };
 }
 // b143: 출고내역서 → 출고 PLT 목록 자동 등록(사진 · 번호 인식 대신). 최근 30일만 · 같은 날 같은 번호는 건너뜀 · 파일에서 빠진 엑셀 줄(전표 전)은 지움
 async function shipPltSync(plts, defCenter) {
@@ -8098,15 +8106,27 @@ async function shipAutoReq(P, defCenter) {
   const t = today(), M = shipMerge([{ id: 0, center: defCenter, kind: P.kind, days: P.days, summary: { rows: P.rows }, uploaded_at: "" }]).filter(x => x.way === "센터" && x.date === t && x.store && !/하차지 없음/.test(x.store));
   const G = {}; M.forEach(x => { const bonsa = /본사\s*차량/.test(x.route || ""), k = x.center + "|" + x.store + "|" + (bonsa ? 1 : 0), g = G[k] ||= { center: x.center, store: x.store, bonsa, plt: 0, cats: {} }; g.plt += x.qty; g.cats[x.cat] = (g.cats[x.cat] || 0) + x.qty; });
   const have = (CT.all || CT.rows || []).filter(d => d.run_date === t && d.type === "center" && d.status !== "canceled");
-  let n = 0;
+  const R = { add: 0, fix: 0, bonsa: 0, blank: 0, err: [] }, blank = new Set((P.blank || []).filter(x => x.startsWith(t + "|")).map(x => scKey(x.slice(t.length + 1))));
+  const noteOf = g => `출고내역서${g.bonsa ? " · 본사차량" : ""} · ` + Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" ");
+  const auto = d => d.status === "requested" && !d.driver_name && /^출고내역서 ·/.test(d.cargo_note || "");   // b182: 파일에서 저절로 만든 요청 중 차가 아직 안 잡힌 것만 고침(직접 만든 요청 · 배차된 건은 그대로)
+  const post = g => Center.request({ run_date: t, plt_qty: Math.round(g.plt * 10) / 10, temp: "상온", from_place: g.center, to_place: g.store, requested_by: `${Center.name} 출고내역서`, cargo_note: noteOf(g) });
   for (const g of Object.values(G)) {
-    if (g.bonsa || !SHIP_CENTERS.includes(g.center)) continue;   // b153: 충주센터 등 다른 센터 출고는 요청 안 만듦 · b149: 본사차량 출고는 더한물류 배차가 없음(사용자 확인) → 배차 요청을 만들지 않음. 매장 화면 '진천센터 출고'는 출고내역서에서 따로 보여 줌
-    if (!(g.plt > 0) || have.some(d => d.from_place === g.center && scKey(d.to_place) === scKey(g.store) && /본사\s*차량/.test(d.cargo_note || "") === g.bonsa)) continue;
-    await Center.request({ run_date: t, plt_qty: Math.round(g.plt * 10) / 10, temp: "상온", from_place: g.center, to_place: g.store, requested_by: `${Center.name} 출고내역서`,
-      cargo_note: `출고내역서${g.bonsa ? " · 본사차량" : ""} · ` + Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" ") });
-    n++;
+    if (!SHIP_CENTERS.includes(g.center) || !(g.plt > 0)) continue;   // b153: 충주센터 등 다른 센터 출고는 요청 안 만듦
+    if (blank.has(scKey(g.store)) && Object.keys(g.cats).every(c => c === "미분류")) { R.blank++; continue; }   // b182: 품목 빈 칸 → 수량을 모르니 요청 안 만듦(채워서 다시 올리면 등록)
+    const same = have.filter(d => d.from_place === g.center && scKey(d.to_place) === scKey(g.store));
+    try {
+      if (g.bonsa) {   // b149: 본사차량 출고는 더한물류 배차가 없음 → 요청을 안 만들고, 전에 저절로 만든 것은 취소
+        const both = Object.values(G).some(x => !x.bonsa && x.center === g.center && scKey(x.store) === scKey(g.store));
+        if (!both) for (const d of same.filter(auto)) { await Center.cancel(d.id); R.bonsa++; }
+        continue;
+      }
+      const cur = same.filter(d => !/본사\s*차량/.test(d.cargo_note || ""));
+      if (!cur.length) { await post(g); R.add++; continue; }
+      const old = cur.length === 1 && auto(cur[0]) ? cur[0] : null;
+      if (old && +old.plt_qty !== Math.round(g.plt * 10) / 10) { await Center.cancel(old.id); await post(g); R.fix++; }   // b182: 다시 올린 파일의 수량으로 바꿈(옛 요청 취소 → 새 요청)
+    } catch (e) { R.err.push(`${g.store}: ${e.message}`); }
   }
-  return n;
+  return R;
 }
 // 날짜마다 센터별로 가장 나중에 올린 파일 값만(같은 달 파일을 매일 다시 올려도 두 번 세지 않음) → 센터끼리는 더함
 function shipMerge(files) {
@@ -8160,7 +8180,7 @@ async function openShipOut() {
       $("#sh-go", pre).onclick = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = "올리는 중…";
         try { await Center.shipAdd({ center: ctr, file: f.name, kind: P.kind, days: P.days, summary: { rows: P.rows, routes: P.routes, sheets: P.sheetCount }, data: shipB64(buf), by: CT.me || "" });
           let pl = ""; if (P.kind === "center" && (ctr === Center.name || Center.hub) && P.plts.length) { try { const z = await shipPltSync(P.plts, ctr); pl = ` 출고 PLT 목록에 ${z.add}개 자동 등록${z.del ? ` · 파일에서 빠진 ${z.del}개 정리` : ""}(사진 안 올려도 됨).`; } catch (er) { pl = ` 출고 PLT 목록 자동 등록 실패: ${esc(er.message)}`; } }
-          if (P.kind === "center" && (ctr === Center.name || Center.hub)) { try { const nr = await shipAutoReq(P, ctr); if (nr) { pl += ` 오늘 출고요청 ${nr}건 자동 등록.`; try { centerLoad(true); } catch (_) {} } } catch (er) { pl += ` 출고요청 자동 등록 실패: ${esc(er.message)}`; } }
+          if (P.kind === "center" && (ctr === Center.name || Center.hub)) { try { const nr = await shipAutoReq(P, ctr); if (nr.add) pl += ` 오늘 출고요청 ${nr.add}건 자동 등록.`; if (nr.fix) pl += ` 수량이 바뀐 요청 ${nr.fix}건 고침.`; if (nr.bonsa) pl += ` 본사차량이라 요청 ${nr.bonsa}건 취소.`; if (nr.blank) pl += ` <b>품목이 비어 있는 하차지 ${nr.blank}곳은 요청을 안 만들었습니다 — 품목을 채워 다시 올려 주세요.</b>`; if (nr.err.length) pl += ` <b>처리 못 한 곳: ${esc(nr.err.join(" · "))}</b>`; if (nr.add || nr.fix || nr.bonsa) { try { centerLoad(true); } catch (_) {} } } catch (er) { pl += ` 출고요청 자동 등록 실패: ${esc(er.message)}`; } }
           SUMC.ship = null; pre.innerHTML = `<div class="ok-box">✓ ${esc(f.name)} 올림 — ${P.days.length}일치 · ${won(tot)} PLT. 본사 킹콩 사이트에 반영됩니다.${pl}</div>`; toast("센터 출고내역서를 올렸습니다"); SHIP_ST.tab = "view"; load(); }
         catch (er) { toast(er.message); b.disabled = false; b.textContent = "올리기"; } };
     } catch (er) { pre.innerHTML = `<div class="warn-box">${esc(er.message)}</div>`; }
