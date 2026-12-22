@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "167";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "168";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5387,7 +5387,7 @@ function bindReconcile(v) {
 // [충돌 알림 및 개선 제안] 고객 직배송은 1단계 범위(inScope) 밖이라 관리자 화면에서 숨겨져 있었음 →
 //   관리자 화면에서 '조회'만 열고(채널 탭 · 정산표), 매장이 직접 요청하는 화면(STORES_OPEN)은 2단계까지 잠금 유지.
 // b167: 채널을 거래처 기준으로 — 쿠팡 전용 = 쿠팡(일반)만, 신선 전용 = 배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리, 기타 거래처 = GS · 롯데 · 트레이더스 …(사용자 요청 12/22)
-const CHANNELS = [["", "전체", ""], ["center", "킹콩 내부물류", "center"], ["coupang", "쿠팡 전용", "coupang"], ["fresh", "신선 전용", "fresh"], ["other", "기타 거래처", "other"], ["delivery", "고객 직배송", "delivery"]];
+const CHANNELS = [["", "전체", ""], ["fresh", "신선 전용", "fresh"], ["other", "기타 거래처", "other"], ["delivery", "고객 직배송", "delivery"]];   // b168: 쿠팡 전용 · 킹콩 내부물류 칸 없앰(사용자 요청)
 const CHAN_SRC = { center: "센터 · 매장 이동", coupang: "쿠팡 센터", fresh: "배민 · 쿠팡신선 · 콜드체인 · 컬리", other: "GS · 롯데 · 트레이더스 등", delivery: "매장 배송요청방" };
 const CHAN_FRESH = new Set(["배민", "쿠팡 신선(냉장·냉동)", "콜드체인센터 출고", "컬리"]), CHAN_IN = new Set(["센터/본사", "센터이관", "김해점→센터", "김해점→동김해점", "제주건", "가맹점 출고(착불)"]);
 function chanOf(d) { if (!d) return ""; if (d.type === "delivery") return "delivery"; const k = cbKind(d); return CHAN_FRESH.has(k) ? "fresh" : k === "쿠팡" ? "coupang" : CHAN_IN.has(k) ? "center" : "other"; }
@@ -5395,7 +5395,7 @@ const chanOk = d => !S.chan || chanOf(d) === S.chan;
 const adminScope = d => inScope(d) || d.type === "delivery";
 const VIEW_TYPES = () => ["coupang", "center", "delivery"];   // b167: 채널이 거래처 기준이라 줄은 chanOk로 거르고 유형은 전부
 const typeColor = tp => `var(--t${Object.keys(TYPES).indexOf(tp) + 1})`;
-S.chan = (() => { try { return localStorage.getItem("kk_chan") || ""; } catch (_) { return ""; } })();
+S.chan = (() => { try { const c = localStorage.getItem("kk_chan") || ""; return ["fresh", "other", "delivery"].includes(c) ? c : ""; } catch (_) { return ""; } })();   // b168: 없어진 칸이 기억돼 있으면 전체로
 function applyChan() {
   const raw = S.rowsRaw || [];
   S.rowsAll = S.chan ? raw.filter(chanOk) : raw;
@@ -5562,7 +5562,7 @@ function openTplEdit(t, done) {
   const bg = document.createElement("div"); bg.className = "drawer-bg"; bg.style.zIndex = 60;
   const m = document.createElement("div"); m.className = "modal"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "노선 템플릿");
   m.innerHTML = `<header><h3>${t ? "노선 고치기" : "노선 추가"}</h3><button class="btn ghost" data-x aria-label="닫기">✕</button></header><div class="body"><div class="fields">
-    <div class="field"><label for="tp-type">채널</label><select id="tp-type">${["coupang", "center"].map(k => `<option value="${k}" ${x.type === k ? "selected" : ""}>${CHANNELS.find(c => c[0] === k)[1]}</option>`).join("")}</select></div>
+    <div class="field"><label for="tp-type">채널</label><select id="tp-type">${["coupang", "center"].map(k => `<option value="${k}" ${x.type === k ? "selected" : ""}>${(TYPES[k]?.short || k)}</option>`).join("")}</select></div>
     <div class="field"><label for="tp-from">출발지(상차)</label><input id="tp-from" list="dl-tp" value="${esc(x.from_place)}" placeholder="이천센터"></div>
     <div class="field"><label for="tp-to">목적지(하차)</label><input id="tp-to" list="dl-tp" value="${esc(x.to_place)}" placeholder="인천점"></div>
     <div class="field"><label for="tp-ton">톤수</label><select id="tp-ton"><option value="">-</option>${TONS.map(n => `<option ${+x.vehicle_ton === n ? "selected" : ""}>${n}</option>`).join("")}</select></div>
@@ -5998,6 +5998,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 168, who: ["admin"], t: "채널 칸 — 쿠팡 전용 · 킹콩 내부물류 칸 없앰. 전체 · 신선 전용 · 기타 거래처 · 고객 직배송만" },
   { b: 167, who: ["admin"], t: "채널 칸을 거래처 기준으로 — 쿠팡 전용은 쿠팡만, [신선 전용] 새로(배민 · 쿠팡 신선 · 콜드체인센터 출고 · 컬리), [기타 거래처] 새로(GS · 롯데 · 트레이더스 · 서비스솔루션 · 코렐 …), 킹콩 내부물류는 센터 · 매장 이동" },
   { b: 166, who: ["admin"], t: "물류비 — 위 채널 칸(킹콩 내부물류 등)이 골라져 있으면 물류비 칸 맨 위에 '이 채널만 보는 중' 알림 + [전체 채널 보기] (11월 · 3개월 합계가 적게 보이던 원인)" },
   { b: 165, who: ["admin", "center"], t: "물류비 기간에 [📆 달 고르기] — 11월 · 10월처럼 한 번에 고르고 ◀ ▶로 앞뒤 달 이동(직접 기간도 그대로)" },
