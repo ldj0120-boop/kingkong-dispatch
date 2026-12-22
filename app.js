@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "164";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "165";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -926,6 +926,7 @@ const CB_DIM = [["day", "일별"], ["week", "주별"], ["month", "월별"], ["it
 const CB_EXTRA = { wait: "대기료", via: "경유비", etc: "기타 추가(수작업 · 야간 등)", none: "추가 없음" };
 const monStart = s => { const d = new Date(s + "T00:00:00"), w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
 const cbTime = st => ["day", "week", "month"].includes(st.dim);
+const cbMonEnd = m => ymd(new Date(+m.slice(0, 4), +m.slice(5, 7), 0));   // b165: 그 달 마지막 날
 function cbRange(st) {
   const t = today();
   if (st.cust && st.from && st.to) return st.from <= st.to ? [st.from, st.to] : [st.to, st.from];   // b112: 직접 고른 기간이 모든 보기에 우선
@@ -1034,6 +1035,9 @@ function costByCard(box, X) {
         ${st.dim === "week" ? `${chip("weeks", 1, "이번 주")}${chip("weeks", 4, "최근 4주")}${chip("weeks", 8, "8주")}${chip("weeks", 12, "12주")}${chip("weeks", 26, "26주")}` : ""}
         ${st.dim === "month" ? `${chip("months", 1, "이번 달")}${chip("months", 0, "지난달")}${chip("months", 3, "최근 3개월")}${chip("months", 6, "6개월")}${chip("months", 12, "12개월")}${chip("months", 24, "24개월")}` : ""}
         ${!timeDim ? `${chip("per", "month", "이번 달")}${chip("per", "prev", "지난달")}${chip("per", "week", "최근 7일")}${chip("per", "q3", "최근 3개월")}${chip("per", "year", "올해")}` : ""}
+        ${(() => { /* b165: 달 하나를 바로 고르기(11월 · 10월 …) + ◀ ▶ */ const t = today(), ms = []; for (let i = 0; i < 24; i++) { const d = new Date(+t.slice(0, 4), +t.slice(5, 7) - 1 - i, 1); ms.push(ymd(d).slice(0, 7)); }
+          const full = st.cust && st.from && st.to && st.from.endsWith("-01") && st.to.slice(0, 7) === st.from.slice(0, 7) && (st.to === cbMonEnd(st.from.slice(0, 7)) || st.to === t) ? st.from.slice(0, 7) : "";
+          return `<span class="cb-monpick"><button type="button" class="fchip" data-cbmv="-1" title="이전 달" aria-label="이전 달"${full ? "" : " hidden"}>◀</button><select id="cb-monsel" aria-label="달 고르기" class="fchip${full ? " on" : ""}"><option value="">📆 달 고르기</option>${ms.map(m => `<option value="${m}"${m === full ? " selected" : ""}>${+m.slice(0, 4)}년 ${+m.slice(5)}월</option>`).join("")}</select><button type="button" class="fchip" data-cbmv="1" title="다음 달" aria-label="다음 달"${full && full < t.slice(0, 7) ? "" : " hidden"}>▶</button></span>`; })()}
         <button type="button" class="fchip" id="cb-cust" aria-pressed="${!!st.cust}">📅 직접 기간</button>${st.cust ? `<input type="date" id="cb-from" value="${lo}" aria-label="시작일"> ~ <input type="date" id="cb-to" value="${hi}" aria-label="끝 날짜">` : ""}
         <span class="muted cb-rng">${lo.replace(/-/g, ".")} ~ ${hi.replace(/-/g, ".")}</span>
       </div>
@@ -1071,6 +1075,9 @@ function costByCard(box, X) {
     $$("[data-cbk]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbk; st.cust = false; st[k] = typeof st[k] === "number" ? +b.dataset.cbv : b.dataset.cbv; draw(); });
     $$("[data-cbis]", box).forEach(b => b.onclick = () => { st.isort = b.dataset.cbis; draw(); });
     $("#cb-est", box).onclick = () => { st.est = !CB_EST_ON; draw(); };
+    const setMon = m => { const t = today(), e = cbMonEnd(m); st.cust = true; st.from = `${m}-01`; st.to = e > t ? t : e; draw(); };
+    const ms = $("#cb-monsel", box); if (ms) ms.onchange = () => { if (ms.value) setMon(ms.value); };
+    $$("[data-cbmv]", box).forEach(b => b.onclick = () => { const m = (st.from || today()).slice(0, 7), d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + +b.dataset.cbmv, 1); setMon(ymd(d).slice(0, 7)); });
     $("#cb-cust", box).onclick = () => { if (!st.cust) { st.from = lo; st.to = hi; } st.cust = !st.cust; draw(); };
     const mon = $("#cb-mon", box); if (mon) mon.onchange = () => { if (mon.value) { st.mon = mon.value; st.cust = false; draw(); } };
     const f = $("#cb-from", box), t2 = $("#cb-to", box); if (f) { f.onchange = () => { if (f.value) { st.from = f.value; draw(); } }; t2.onchange = () => { if (t2.value) { st.to = t2.value; draw(); } }; }
@@ -5985,6 +5992,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 165, who: ["admin", "center"], t: "물류비 기간에 [📆 달 고르기] — 11월 · 10월처럼 한 번에 고르고 ◀ ▶로 앞뒤 달 이동(직접 기간도 그대로)" },
   { b: 164, who: ["admin"], t: "물류비 유형별 — 용인3 · 용인5(조르다 = 차량 장비)는 쿠팡 신선, 부산제타는 롯데제타, 로지스포트는 컬리, 초월신세계는 신세계, 삼성전자수원은 삼성" },
   { b: 163, who: ["admin"], t: "물류비 유형별 — GS리테일 따로(VA · VV 코드 · 공산 · 일배 · 저온/상온 · CVS · 고촌 · 라인물류 · 세윤 · 엠투엠 · 칠곡상온, 12/17 GS 매각 출고표 기준)" },
   { b: 162, who: ["admin"], t: "물류비 유형별 — 화인통상(평택화인통상 포함)은 코렐" },
