@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "176";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "177";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -3541,7 +3541,7 @@ const isMine = d => d.orderer === Center.name && (!CT.me || !d.requested_by || d
 const costOk = d => { const n = Center.name; if (Center.hub) return true; if (/콜드체인/.test(n)) return (!!d.tote && d.to_place === n) || (d.orderer === n && ["냉장", "냉동"].includes(d.temp)); return d.orderer === n || d.to_place === n; };
 const costScopeTxt = () => Center.hub ? "진천센터 총괄 — 전체 물류비" : /콜드체인/.test(Center.name) ? `${Center.name}가 요청한 냉장 · 냉동 차량 + 토트박스 회수 차량만` : `${Center.name}가 요청한 건 + ${Center.name}로 입고된 건`;
 const cbase = () => (Center.hub && CT.cf) || Center.name;
-const ctFilter = L => (!(Center.hub && CT.cf) ? L : L.filter(d => [d.from_place, d.to_place].includes(CT.cf) || (d.orderer === CT.cf))).filter(d => !CT.ch || chanOf(d) === CT.ch);
+const ctFilter = L => (!(Center.hub && CT.cf) ? L : L.filter(d => [d.from_place, d.to_place].includes(CT.cf) || (d.orderer === CT.cf)));   // b177: 채널은 물류비 창 안에서만
 // b175: 센터 화면에도 본사와 같은 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)
 CT.ch = (() => { try { const c = localStorage.getItem("kk_ct_chan") || ""; return ["fresh", "other", "delivery"].includes(c) ? c : ""; } catch (_) { return ""; } })();
 const ctChanBar = () => { const L = !(Center.hub && CT.cf) ? (CT.all || []) : (CT.all || []).filter(d => [d.from_place, d.to_place].includes(CT.cf) || d.orderer === CT.cf);   // b176: 통합 관제 줄과 같은 작은 버튼 모양
@@ -3550,7 +3550,7 @@ const bindCtChan = () => $$("[data-ctch]").forEach(b => b.onclick = () => { CT.c
 const hubBar = () => Center.hub && (Center.centers || []).length > 1 ? `<div class="hub-bar" role="group" aria-label="센터 고르기"><span>통합 관제</span><button type="button" data-hub="" aria-pressed="${!CT.cf}">전체 센터</button>${Center.centers.map(c => `<button type="button" data-hub="${esc(c)}" aria-pressed="${CT.cf === c}">${esc(c)}${CT.all ? ` <small>${CT.all.filter(d => ["requested", "assigned"].includes(d.status) && [d.from_place, d.to_place].includes(c)).length}</small>` : ""}</button>`).join("")}</div>` : "";
 const bindHubBar = () => { bindCtChan(); $$("[data-hub]").forEach(b => b.onclick = () => { CT.cf = b.dataset.hub; CT.rows = ctFilter(CT.all || CT.rows); CT.focus = null; centerRender(); }); };
 function centerRender() {
-  if (CT.view === "desk") { centerDesk(); const t = $(".top-in"); if (t) { t.insertAdjacentHTML("afterend", hubBar() + ctChanBar()); bindHubBar(); } return; }
+  if (CT.view === "desk") { centerDesk(); const t = $(".top-in"); if (t && hubBar()) { t.insertAdjacentHTML("afterend", hubBar()); bindHubBar(); } return; }
   setTheme("mobile");
   const n = cbase(), R = CT.rows, act = d => ["requested", "assigned"].includes(d.status);
   const DL = R.filter(d => d.type === "delivery");
@@ -3560,7 +3560,7 @@ function centerRender() {
   const open = FXL ? FXL : L.filter(act), fin = FXL ? [] : L.filter(d => !act(d));
   const TD = centerTodos(), FX = TD.find(x => x.k === CT.focus);
   app.innerHTML = `<div class="m">
-    <div class="m-head store" data-todo-host="center"><div class="who">킹콩 · ${esc(Center.name)}${Center.hub && CT.cf && CT.cf !== Center.name ? ` › <b>${esc(CT.cf)}</b>` : ""}${modeTag()}${CT.me ? ` · ${esc(CT.me)}` : ""}</div><div class="ttl">${Center.hub ? "센터 통합 관제" : "센터 배차"}</div>${hubBar()}${ctChanBar()}
+    <div class="m-head store" data-todo-host="center"><div class="who">킹콩 · ${esc(Center.name)}${Center.hub && CT.cf && CT.cf !== Center.name ? ` › <b>${esc(CT.cf)}</b>` : ""}${modeTag()}${CT.me ? ` · ${esc(CT.me)}` : ""}</div><div class="ttl">${Center.hub ? "센터 통합 관제" : "센터 배차"}</div>${hubBar()}
       ${todoHtml(TD, `배차 기다림 ${R.filter(d => d.status === "requested").length} · 배차 완료 ${R.filter(d => d.status === "assigned").length} · 오늘 ${R.filter(d => d.run_date === today() && d.status !== "canceled").length}건`)}
       <button class="po-entry cost-entry" id="g-cost" type="button"><span class="po-ic" aria-hidden="true">💰</span><span><b>물류비</b><small>월별 · 건별 · 조건별 · 기간별 · 엑셀 다운로드</small></span><i aria-hidden="true">›</i></button>
       <div class="quick2"><button class="btn primary" id="g-out" type="button"><b>출고 요청</b><small>${esc(n)} → 매장</small></button><button class="btn" id="g-in" type="button"><b>입고 요청</b><small>다른 곳 → ${esc(n)}</small></button></div>
@@ -3637,10 +3637,16 @@ async function centerXlsxUp(f) {
 // 진천센터 — 물류비(일별 · 주별 · 월별 · 매장별 · 구간별) + 이상 · 절감 솔루션(본사 '물류비'와 같은 기준, 진천 관련 건만)
 async function openCenterCost(start = "by") {
   const el = document.createElement("div"); el.className = "sheet wide-sheet"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "물류비");
-  el.innerHTML = `<header><button class="btn ghost" id="ccx" aria-label="닫기">←</button><h3>물류비 — ${esc(Center.name)}</h3></header><div class="body"><p class="hint cost-scope" style="margin:0">보는 범위: <b>${esc(costScopeTxt())}</b></p><div id="cc-ca" class="gd-cost"></div><div class="m-tabs" role="group" aria-label="물류비 보기"><button type="button" data-cct="by" aria-pressed="true">월별 · 건별 · 조건별</button><button type="button" data-cct="ab" aria-pressed="false">이상 · 절감</button></div><div id="cc-b" class="cc-b"></div></div>`;
+  el.innerHTML = `<header><button class="btn ghost" id="ccx" aria-label="닫기">←</button><h3>물류비 — ${esc(Center.name)}</h3></header><div class="body"><p class="hint cost-scope" style="margin:0">보는 범위: <b>${esc(costScopeTxt())}</b></p><div id="cc-ch"></div><div id="cc-ca" class="gd-cost"></div><div class="m-tabs" role="group" aria-label="물류비 보기"><button type="button" data-cct="by" aria-pressed="true">월별 · 건별 · 조건별</button><button type="button" data-cct="ab" aria-pressed="false">이상 · 절감</button></div><div id="cc-b" class="cc-b"></div></div>`;
   document.body.appendChild(el); $("#ccx", el).onclick = () => el.remove();
   CT.cb ||= { st: cbState(), cache: {} };
-  const showBy = () => costByCard($("#cc-b", el), { st: CT.cb.st, cache: CT.cb.cache, title: Center.name, compact: true, fetch: (f, t) => Center.costRange(f, t), onIds: (L, title) => costListSheet(L, title) });
+  // b177: 물류비 창 맨 위 채널 칸(본사와 같은 큰 칸) — 고르면 금액 · 이상 카드 · 이상 · 절감이 그 채널 건만
+  const chBox = $("#cc-ch", el), chDraw = () => { const t = today(), L = (CT.all || []).filter(d => d.run_date >= t.slice(0, 7) + "-01" && d.run_date <= t && counted(d));
+    chBox.innerHTML = `<div class="chan-bar cc-chan" role="tablist" aria-label="거래처 채널">${CHANNELS.map(([k, l, tp]) => `<button role="tab" type="button" class="chan ${tp ? "c-" + tp : ""}" data-ccch="${k}" aria-selected="${(CT.ch || "") === k}"><b>${l}</b><small>${k ? esc(CHAN_SRC[k]) + " · " : ""}이번 달 ${(k ? L.filter(d => chanOf(d) === k).length : L.length).toLocaleString()}건</small></button>`).join("")}</div>`;
+    $$("[data-ccch]", chBox).forEach(b => b.onclick = async () => { CT.ch = b.dataset.ccch; try { localStorage.setItem("kk_ct_chan", CT.ch); } catch (_) {} const cur = $("[data-cct][aria-pressed=true]", el)?.dataset.cct || "by"; el.remove(); CT.costAt = 0; await centerCostCheck(true); openCenterCost(cur); }); };
+  chDraw();
+  const chCache = (CT.cbc ||= {})[CT.ch || ""] ||= {};
+  const showBy = () => costByCard($("#cc-b", el), { st: CT.cb.st, cache: chCache, title: Center.name, compact: true, fetch: async (f, t) => (await Center.costRange(f, t)).filter(d => !CT.ch || chanOf(d) === CT.ch), onIds: (L, title) => costListSheet(L, title) });
   let H = null, per = "month";
   const caBox = $("#cc-ca", el), caShow = on => { caBox.hidden = !on; };   // b119: 물류비 이상 카드 — 메인 화면에서 여기(물류비 창 맨 위)로 · 접기
   if (Center.hub && CT.costA && CT.costA.length) { const A = CT.costA; caBox.innerHTML = costAlertHtml(A);
@@ -6012,6 +6018,7 @@ function centerDesk() {
 }
 
 const CHANGES = [
+  { b: 177, who: ["center"], t: "센터 채널 칸을 💰 물류비 창 맨 위로 옮김(본사와 같은 큰 칸 · 전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 금액 · 물류비 이상 · 이상 · 절감이 그 채널 건만. 센터 메인 화면에서는 뺌" },
   { b: 176, who: ["center"], t: "센터 화면 채널 칸을 '통합 관제' 줄과 같은 작은 버튼 줄로(PC 관제판에서 화면 끝까지 큰 칸으로 퍼지던 것)" },
   { b: 175, who: ["center"], t: "센터 화면에도 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송) — 고르면 목록 · 할 일 · 물류비 · 물류비 이상이 그 채널 건만" },
   { b: 174, who: ["admin"], t: "물류비 이상 카드 — 오른쪽 위 표시를 '쿠팡'(배차 유형) 대신 거래처(GS리테일 · 서비스솔루션 · 쿠팡 신선 …)로. 카드는 위 채널 칸(전체 · 신선 전용 · 기타 거래처 · 고객 직배송)에 맞는 건만" },
