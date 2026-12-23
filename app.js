@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "207";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "208";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -833,16 +833,34 @@ function ntParse(text, day) {
     else if (/(물건|상차할).*(없|확인이?\s*안)/.test(b)) says.push({ p: ps[0], at: m.time || "", why: "상차할 물건 없음" }); });
   return { cars, evs, addrs, says };
 }
-// 앞 차 한 대로 실을 수 있는 물량인데 나중에 또 배차됨 = 다시 배차. (물량이 많아 여러 대 · FC와 허브 따로 · 하차지가 다른 차는 그대로 둠)
+// 다시 배차: 대화방 글을 보고 앞 차를 뺌 — ① 그 센터 이름이 적힌 회차 · 취소 · 주소 변경 글 ② 이름 없는 '취소입니다 재배차 하겠습니다' 뒤에 같은 상차지 → 같은 하차지로 다시 온 차
+//   글이 없으면 빼지 않고 물어봄(짐작 금지). 물량이 많아 원래 여러 대인 곳은 후보만 골라 주고 사람이 정함
 const ntCap = t => { const n = parseFloat(t) || 0; return n >= 11 ? 14 : n >= 5 ? 9 : n >= 3.5 ? 6 : n >= 2.5 ? 4 : n >= 1.4 ? 3 : n ? 2 : 0; }, ntMin = t => { const m = String(t || "").match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : -1; };
-function ntSwap(g, st) {
-  const A = g.cars.slice().sort((a, b) => ntMin(a.at) - ntMin(b.at));
-  A.forEach((c, x) => { if (c.keep?.[g.name]) return; const n = A.slice(x + 1).filter(d => d.plate !== c.plate && !!d.hub === !!c.hub && ntMin(d.at) - ntMin(c.at) >= 10 && (g.dests.length < 2 || sameSpot(c.to || "", d.to || "", S.refs?.places))).pop(); if (!n) return;
-    const q = g.dests.length > 1 ? Object.entries(g.byTo).filter(([k]) => sameSpot(k, c.to || "", S.refs?.places)).reduce((s, [, v]) => s + v, 0) || g.fc + g.hub : g.fc + g.hub;
-    const say = (st.says || []).filter(e => e.p === g.name && ntMin(e.at) >= ntMin(c.at) && ntMin(e.at) <= ntMin(n.at)).pop(); if (!say && !(q && q <= ntCap(c.ton) && q <= ntCap(n.ton))) return;
-    g.cars.splice(g.cars.indexOf(c), 1); g.off.push({ ...c, why: "swap", say: c.say?.[g.name] || (say ? say.why : "다시 배차"), auto: true }); });
+const ntSame = (a, b) => !a.to || !b.to || ntTos(a.to).some(x => ntTos(b.to).some(y => sameSpot(x, y, S.refs?.places)));
+const ntSay = t => { const k = /회차/.test(t) ? "회차" : "취소", w = /고장|펑크|빵꾸|사고/.test(t) ? "차량 고장" : /대기/.test(t) && /많/.test(t) ? "상차 대기 많음" : /지연/.test(t) ? "상차 지연" : /물건.*없|상차할.*없/.test(t) ? "상차할 물건 없음" : /연락.*안|사람이?\s*없|아무도/.test(t) ? "담당자 연락 안 됨" : /하차지\s*변경/.test(t) ? "하차지 변경" : ""; return w ? `${k}(${w})` : k; };
+function ntLink(G, st) {   // 이름 없는 회차 · 취소 글 ↔ 다시 온 차. 글 하나 = 차 하나
+  const used = new Set(), gone = new Set(), out = [], T = c => ntMin(c.at), C = st.cars.map((c, i) => ({ c, i })).sort((a, b) => T(a.c) - T(b.c)), E = st.evs.filter(e => !e.done).sort((a, b) => ntMin(a.at) - ntMin(b.at)), cap = t => parseFloat(t) >= 11 ? 18 : ntCap(t);
+  const need = (g, to) => g.dests.length > 1 ? Object.entries(g.byTo).filter(([k]) => sameSpot(k, to || "", S.refs?.places)).reduce((a, [, v]) => a + v, 0) || g.fc + g.hub : g.fc + g.hub;
+  E.forEach((e, ei) => { const t0 = ntMin(e.at), tx = e.text.replace(/\s/g, ""), nm = [...G.keys()].filter(n => { const k = tx.indexOf(n); return k >= 0 && !/\d/.test(tx[k + n.length] || ""); }), P = [];
+    C.forEach(n => { if (T(n.c) < t0 || T(n.c) > t0 + 240 || used.has(n.i)) return; n.c.places.forEach(p => { if (!G.has(p) || n.c.off[p] || nm.length && !nm.includes(p)) return;
+      // 앞 차: 글보다 먼저 왔고, 글 뒤에 같은 차가 다시 올라오지 않은 것(다시 올라왔으면 살아 있는 차)
+      const old = C.filter(o => o.c.plate !== n.c.plate && T(o.c) <= t0 && !(ntMin(o.c.seen) > t0) && !!o.c.hub === !!n.c.hub && ntSame(o.c, n.c) && o.c.places.includes(p) && !o.c.off[p] && !o.c.keep?.[p] && !gone.has(o.i + p)); if (!old.length) return;
+      const q = need(G.get(p), n.c.to), o = old[old.length - 1]; P.push({ o: o.i, n: n.i, p, sure: old.length === 1 && q <= cap(n.c.ton) && q <= cap(o.c.ton) }); }); });
+    const Q = P.filter(x => x.sure), one = [...new Set(Q.map(x => x.o))]; if (!P.length) return; e.pick = (Q[0] || P[0]).o;
+    if (!Q.length || one.length > E.slice(ei).filter(x => ntMin(x.at) <= T(st.cars[Q[Q.length - 1].n])).length) return;   // 후보가 글보다 많으면 사람이 고름
+    Q.filter(x => x.o === one[0]).forEach(x => { used.add(x.n); gone.add(x.o + x.p); out.push({ i: x.o, p: x.p, say: ntSay(e.text), at: e.at }); }); e.link = true; });
+  return out;
 }
-const ntWhy = c => c.say || (c.why === "return" ? "회차" : c.why === "cancel" ? "취소" : "다시 배차"), NT_WHY = ["회차", "취소", "상차지 주소 변경", "상차할 물건 없음", "차량 고장", "상차 지연", "다시 배차"];
+function ntSwap(g, st, links) {
+  const A = g.cars.slice().sort((a, b) => ntMin(a.at) - ntMin(b.at));
+  A.forEach((c, x) => { if (c.keep?.[g.name]) return; const drop = (say, at) => { g.cars.splice(g.cars.indexOf(c), 1); g.off.push({ ...c, why: "swap", say: c.say?.[g.name] || say, auto: true, evAt: at || "" }); };
+    const lk = links.find(l => l.i === c.i && l.p === g.name); if (lk) return drop(lk.say, lk.at);
+    const n = A.slice(x + 1).filter(d => d.plate !== c.plate && !!d.hub === !!c.hub && ntMin(d.at) - ntMin(c.at) >= 10 && (g.dests.length < 2 || sameSpot(c.to || "", d.to || "", S.refs?.places))).pop(); if (!n) return;
+    const q = g.dests.length > 1 ? Object.entries(g.byTo).filter(([k]) => sameSpot(k, c.to || "", S.refs?.places)).reduce((s, [, v]) => s + v, 0) || g.fc + g.hub : g.fc + g.hub;
+    const say = (st.says || []).filter(e => e.p === g.name && ntMin(e.at) >= ntMin(c.at) && ntMin(e.at) <= ntMin(n.at)).pop(); if (say) return drop(say.why, say.at);
+    if (q && q <= ntCap(c.ton) && q <= ntCap(n.ton)) g.twice = true; });
+}
+const ntWhy = c => c.say || (c.why === "return" ? "회차" : c.why === "cancel" ? "취소" : "다시 배차"), NT_WHY = ["회차", "취소", "상차지 주소 변경", "하차지 변경", "상차할 물건 없음", "담당자 연락 안 됨", "차량 고장", "상차 지연", "상차 대기 많음", "다시 배차"];
 const ntGrps = x => [...new Set(String(x || "").match(/(?<!\d)\d{6}(?!\d)/g) || [])];   // '121801-K-176-26' → 121801
 // 올린 요청서의 건이 맞는 차인지: 둘 다 그룹넘버가 있으면 그룹넘버로, 없으면 하차지로(이름 표기 차이는 같은 곳). '천안점,아산점'은 한 곳이라도 맞으면
 const ntTos = to => String(to || "").replace(/\(.*?\)/g, "").split(",").map(x => x.trim()).filter(Boolean);
@@ -855,12 +873,13 @@ function ntGroups(day) {
     const g = G.get(b); g[ntIsHub(d.from_place) ? "hub" : "fc"] += q; g.byTo[d.to_place] = (g.byTo[d.to_place] || 0) + q; g.addr ||= d.pickup_addr || "";
     ntTels(d.pickup_contact).forEach(t => g.tels.includes(t) || g.tels.push(t));
     [["codes", d.ref_code], ["cats", d.category], ["grps", d.group_no], ["slots", d.time_slot], ["dests", d.to_place]].forEach(([k, v]) => { if (v && !g[k].includes(v)) g[k].push(v); }); });
+  st.evs.forEach(e => { delete e.link; delete e.pick; }); const links = ntLink(G, st);
   for (const g of G.values()) {
     const wrong = [];
     st.cars.forEach((c, i) => { if (!c.places.includes(g.name)) return; if (c.off[g.name]) { g.off.push({ ...c, i, why: c.off[g.name], say: c.say?.[g.name] || "" }); return; }
       if (!ntFits(c, g)) { wrong.push(`${c.plate} → ${c.to || "?"}`); return; }
       if (!g.cars.some(x => x.plate === c.plate)) g.cars.push({ ...c, i }); });
-    ntSwap(g, st); const na = (st.addrs || []).filter(x => x.p === g.name).pop(); if (na) { if (g.addr !== na.a) g.oldAddr = g.addr; g.addr = na.a; g.addrAt = na.at; }
+    ntSwap(g, st, links); const na = (st.addrs || []).filter(x => x.p === g.name).pop(); if (na) { if (g.addr !== na.a) g.oldAddr = g.addr; g.addr = na.a; g.addrAt = na.at; }
     if (wrong.length) g.warn.push(`요청서와 안 맞아 뺀 차량: ${wrong.join(", ")}`);
     g.last = st.sent[g.name] || null; g.sentCars = g.last ? ((g.last.note.match(/\[(.*?)\]/) || ["", ""])[1].split(",").filter(Boolean)) : [];
     if (!g.tels.length && book[g.name]) { g.tels = book[g.name].tels.slice(); g.addr ||= book[g.name].addr; g.warn.push(`번호 출처: 요청서 ${dLabel(book[g.name].day)}`); }
@@ -873,6 +892,7 @@ function ntGroups(day) {
     g.kind = !g.last ? "new" : same ? "same" : now.length ? "change" : "cancel";
     if (!g.tels[0]) g.bad.push("담당자 번호 없음");
     if (g.kind !== "cancel" && !g.cars.length) g.bad.push("차량정보 없음");
+    if (g.twice) g.bad.push(`한 대분 물량(${g.fc + g.hub}PLT)에 차가 ${g.cars.length}대 — 대화방에 회차 글이 없음`);
     if (g.kind !== "cancel" && !(g.fc + g.hub)) g.bad.push("수량 없음");
     const sh = (byTel[g.tels[0]] || []).filter(x => x !== g && !(x.addr && x.addr === g.addr)); if (sh.length) g.warn.push(`${sh.map(x => x.name).join(" · ")}와 번호가 같음`);
     if (g.hub && g.cars.length && g.cars.every(c => !c.hub)) g.warn.push("HUB 물량이 있는데 차량 글에 '허브' 표시 없음");
@@ -936,7 +956,7 @@ function viewNotice(v) {
   const day = NT.day || today(), st = ntLoad(day), L = ntGroups(day), by = k => k === "new" ? L.filter(g => g.fresh) : L.filter(g => g.st === k);
   if (NT.flt === "new" && !by("new").length) NT.flt = "";
   const LB = { new: ["신규", "blue"], redo: ["다시 안내", "red"], hold: ["확인 필요", "yellow"], ready: ["보낼 준비", "green"], sent: ["보냄", "gray"] };
-  const evs = st.evs.filter(e => !e.done), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
+  const evs = st.evs.filter(e => !e.done && !e.link), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
   v.innerHTML = `<div class="card onb-top"><h2>쿠팡 — 출고지 담당자에게 차량 안내</h2>
     <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label></div>
     <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm"><b>출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
@@ -944,7 +964,7 @@ function viewNotice(v) {
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span><span style="flex:1"></span><button class="btn sm danger" id="nt-clear" type="button" ${st.cars.length || st.sheet.length || st.evs.length || L.length || NT.text ? "" : "disabled"}>전체 삭제</button></div></div>
   ${evs.length ? `<div class="card onb-ev"><h2>취소 · 회차 글 ${evs.length}건 — 어느 차인지 골라 주세요</h2>${evs.map(e => `<div class="row onb-line" data-ev="${esc(e.k)}"><span class="muted num">${esc(e.at)}</span><b>${esc(e.text)}</b>
-      <select aria-label="차량"><option value="">차량 고르기</option>${st.cars.map((c, i) => [c, i]).filter(([c]) => c.places.some(p => !c.off[p])).reverse().map(([c, i]) => `<option value="${i}">${esc(c.at)} ${esc(c.plate)} · ${esc(c.places.join(", "))}</option>`).join("")}</select>
+      <select aria-label="차량"><option value="">차량 고르기</option>${st.cars.map((c, i) => [c, i]).filter(([c]) => c.places.some(p => !c.off[p])).reverse().map(([c, i]) => `<option value="${i}" ${e.pick === i ? "selected" : ""}>${esc(c.at)} ${esc(c.plate)} · ${esc(c.places.join(", "))}</option>`).join("")}</select>
       <button class="btn sm" data-evok type="button">이 차 ${e.kind === "return" ? "회차" : "취소"}</button><button class="btn sm ghost" data-evno type="button">넘기기</button></div>`).join("")}</div>` : ""}
   <div class="row onb-bar"><div class="row" style="gap:6px">${[["", "전체", L.length], ...Object.keys(LB).map(k => [k, LB[k][0], by(k).length])].filter(x => !x[0] || x[2]).map(([k, l, n]) => `<button class="btn sm${NT.flt === k ? " primary" : ""}" data-flt="${k}" type="button" aria-pressed="${NT.flt === k}">${l} ${n}</button>`).join("")}</div><span style="flex:1"></span>
     <button class="btn sm" id="nt-xl" type="button" ${rdy.length ? "" : "disabled"}>대량문자 엑셀 ${rdy.length}곳</button><button class="btn sm" id="nt-all" type="button" ${rdy.length ? "" : "disabled"}>${rdy.length}곳 보냄 표시</button></div>
@@ -955,7 +975,8 @@ function viewNotice(v) {
     ${g.tels.length > 1 ? `<div class="muted onb-s">다른 번호 ${g.tels.slice(1).map(t => `<button type="button" class="onb-alt" data-alt="${t}">${t}</button>`).join(" ")}</div>` : ""}
     ${g.cars.map(c => `<div class="row onb-car"><span${c.fresh && g.fresh ? ` class="fr"` : ""}><b>${esc(c.plate)}</b> ${esc(c.ton)} ${esc(c.driver)}${c.at ? ` <span class="muted onb-s">${esc(c.at)}</span>` : ""}</span><button class="btn sm ghost" data-off="cancel" data-c="${c.i}" type="button">취소</button><button class="btn sm ghost" data-off="return" data-c="${c.i}" type="button">회차</button></div>`).join("")}
     ${g.off.map(c => `<div class="row onb-car onb-off"><span><s>${esc(c.plate)} ${esc(c.driver)}</s>${c.at ? ` <span class="onb-s">${esc(c.at)}</span>` : ""}</span><select data-why="${c.i}" aria-label="${esc(c.plate)} 빠진 사유">${[...new Set([ntWhy(c), ...NT_WHY])].map(w => `<option>${esc(w)}</option>`).join("")}</select><button class="btn sm ghost" data-on="${c.i}" type="button">되돌리기</button></div>`).join("")}
-    ${g.off.some(c => c.auto && ntWhy(c) === "다시 배차") ? `<div class="muted onb-s">회차 글은 없음 — 한 대분 수량에 나중 차가 또 와서 앞 차를 뺐습니다. 아니면 [되돌리기]</div>` : ""}
+    ${g.off.filter(c => c.evAt).map(c => `<div class="muted onb-s">대화방 ${esc(c.evAt)} 글 보고 ${esc(c.plate)} 뺌</div>`).join("")}
+    ${g.twice ? `<div class="row" style="gap:6px"><span class="onb-s">회차한 차는 위 [회차]를 누르세요</span><button class="btn sm" data-both type="button">${g.cars.length}대 다 맞음</button></div>` : ""}
     ${g.addrAt ? `<div class="onb-s">상차지 바뀜 ${esc(g.addrAt)} → ${esc(g.addr)}</div>` : ""}
     ${g.warn.map(w => `<div class="muted onb-s">${esc(w)}</div>`).join("")}${g.last ? `<div class="row muted onb-s" style="gap:4px"><span>마지막 표시 ${fmtSec(g.last.at).slice(5, 16)} · ${esc(whoLabel(g.last.by))}</span><button class="btn sm ghost" data-unsent type="button">보냄 표시 취소</button></div>` : ""}
     <details${g.st === "ready" || g.st === "redo" ? " open" : ""}><summary>통보문</summary><textarea class="onb-msg" rows="9" aria-label="${esc(g.name)} 통보문">${esc(ntMsg(g, day))}</textarea></details>
@@ -963,8 +984,8 @@ function viewNotice(v) {
   ntFitBind(v);
   const re = () => { const y = scrollY; viewNotice(v); scrollTo(0, y); };
   const take = t => { const r = ntParse(t, day), bt = Date.now(); let n = 0;
-    const key = c => [c.plate, c.places.join(","), c.to || "", (c.grps || []).join(",")].join("|"); r.cars.forEach(c => { const o = st.cars.find(x => key(x) === key(c)); if (!o && !c.to && c.places.every(p => st.cars.some(x => x.plate === c.plate && x.places.includes(p)))) return; if (!o) { c.b = bt; st.cars.push(c); n++; } else if (c.at > o.at && Object.keys(o.off).length) { o.off = {}; o.at = c.at; o.b = bt; n++; } });
-    r.evs.forEach(e => st.evs.some(x => x.k === e.k) || st.evs.push(e)); let na = 0; [["says", r.says], ["addrs", r.addrs]].forEach(([k, A]) => { st[k] ||= []; A.forEach(e => { if (!st[k].some(x => x.p === e.p && x.at === e.at && x.a === e.a && x.why === e.why)) { st[k].push(e); na += k === "addrs" ? 1 : 0; } }); }); if (n) { st.batch = bt; NT.flt = "new"; } ntSave();
+    const key = c => [c.plate, c.places.join(","), c.to || "", (c.grps || []).join(",")].join("|"); r.cars.forEach(c => { const o = st.cars.find(x => key(x) === key(c)); if (!o && !c.to && c.places.every(p => st.cars.some(x => x.plate === c.plate && x.places.includes(p)))) return; if (!o) { c.b = bt; st.cars.push(c); n++; } else if (c.at > (o.seen || o.at) && !Object.keys(o.off).length) o.seen = c.at; else if (c.at > o.at && Object.keys(o.off).length) { o.off = {}; o.at = c.at; o.b = bt; n++; } });
+    r.evs.forEach(e => st.evs.some(x => x.k === e.k) || st.evs.push(e)); let na = 0; [["says", r.says], ["addrs", r.addrs]].forEach(([k, A]) => { st[k] ||= []; A.forEach(e => { if (!st[k].some(x => x.p === e.p && x.at === e.at && x.a === e.a && x.why === e.why)) { st[k].push(e); na += k === "addrs" ? 1 : 0; } }); }); if (n) { st.batch = bt; NT.flt = "new"; } r.cars.forEach(c => st.cars.forEach(o => { if (o.plate === c.plate && c.at > (o.seen || o.at) && !Object.keys(o.off).length && c.places.some(p => o.places.includes(p))) o.seen = c.at; })); ntSave();
     toast(na && !n ? `상차지 주소 변경 ${na}건 반영` : r.cars.length || r.evs.length ? n ? `신규 배차 ${n}대` : `새로 배차된 차량이 없습니다(이미 넣은 ${r.cars.length}대)` : `${dLabel(day)} 차량 글을 찾지 못했습니다`); NT.text = ""; re(); };
   $("#nt-text", v).oninput = e => { NT.text = e.target.value; if (NT.text) $("#nt-clear", v).disabled = false; };
   $("#nt-day", v).onchange = e => { if (e.target.value) { NT.text = ""; NT.flt = ""; ntLoad(e.target.value); re(); } };
@@ -984,7 +1005,7 @@ function viewNotice(v) {
     actionToast("모두 지웠습니다", "되돌리기", () => { ntLoad(day); NT.d = JSON.parse(old); NT.text = txt; ntSave(); if (S.tab === "notice") viewNotice($("#view")); }); };
   $$("[data-flt]", v).forEach(b => b.onclick = () => { NT.flt = b.dataset.flt; re(); });
   $$("[data-ev]", v).forEach(r => { const e = st.evs.find(x => x.k === r.dataset.ev); $("[data-evno]", r).onclick = () => { e.done = true; ntSave(); re(); };
-    $("[data-evok]", r).onclick = () => { const i = $("select", r).value; if (i === "") return toast("차량을 먼저 골라 주세요"); st.cars[+i].places.forEach(p => st.cars[+i].off[p] = e.kind); e.done = true; ntSave(); re(); }; });
+    $("[data-evok]", r).onclick = () => { const i = $("select", r).value; if (i === "") return toast("차량을 먼저 골라 주세요"); st.cars[+i].places.forEach(p => { st.cars[+i].off[p] = e.kind; (st.cars[+i].say ||= {})[p] = ntSay(e.text); }); e.done = true; ntSave(); re(); }; });
   $("#nt-xl", v).onclick = () => ntExcel(rdy, day).catch(e => toast(e.message));
   $("#nt-all", v).onclick = async e => { if (!confirm(`${rdy.length}곳을 '보냄'으로 표시할까요? 문자를 실제로 보낸 뒤에 눌러 주세요.`)) return; e.target.disabled = true; try { const n = ntMark(rdy), ns = rdy.map(g => g.name); actionToast(`${n}곳 보냄 표시`, "되돌리기", async () => { try { toast(`${ntUnmark(ntGroups(day).filter(g => ns.includes(g.name)))}곳 표시를 취소했습니다`); } catch (e) { toast(e.message); } }); } catch (err) { toast(err.message); re(); } };
   $$("[data-g]", v).forEach(el => { const g = L[+el.dataset.g], tel = () => $(".onb-tel", el).value.trim(), msg = () => $(".onb-msg", el).value, on = (s, f) => $$(s, el).forEach(b => b.onclick = () => f(b));
@@ -999,6 +1020,7 @@ function viewNotice(v) {
     on("[data-unsent]", () => { ntUnmark([g]); toast(`${g.name} 보냄 표시를 취소했습니다`); });
     on("[data-off]", b => { const c = st.cars[+b.dataset.c], k = b.dataset.off, ps = k === "cancel" ? c.places : [g.name]; if (!confirm(`${c.plate} ${k === "cancel" ? "취소" : "회차"} — ${ps.join(", ")}`)) return; ps.forEach(p => { c.off[p] = k; if (c.keep) delete c.keep[p]; }); ntSave(); re(); });
     on("[data-on]", b => { const c = st.cars[+b.dataset.on]; delete c.off[g.name]; if (c.say) delete c.say[g.name]; (c.keep ||= {})[g.name] = 1; ntSave(); re(); });
+    on("[data-both]", () => { g.cars.forEach(x => { (st.cars[x.i].keep ||= {})[g.name] = 1; }); ntSave(); re(); });
     $$("[data-why]", el).forEach(i => i.onchange = () => { const c = st.cars[+i.dataset.why]; (c.say ||= {})[g.name] = i.value; ntSave(); re(); }); });
 }
 
@@ -1073,6 +1095,7 @@ function trTime(t) {   // 차량 시간만: '11시까지 입금' · '1시 퇴근
     const h = (n, ap) => +n >= 1 && +n <= 6 && ap !== "오전" ? +n + 12 : ap === "오후" && +n < 12 ? +n + 12 : +n; out.push(`${h(m[2], m[1])}시${m[3] && m[3] !== "00" ? " " + m[3] + "분" : m[4] ? (m[4] === "반" ? " 30분" : " " + m[4].replace(/\s/g, "")) : ""}${m[5] ? `~${h(m[5])}시${m[6] ? " 30분" : ""}` : ""}${m[7] ? " " + m[7] : ""}`); }));
   return out.pop() || "";
 }
+const trHm = v => { const t = String(v || "").trim(), m = t.match(/^(오전|오후)?\s*(\d{1,2})\s*(?:[:.시]\s*(\d{2}|반)?\s*분?)?$/) || t.match(/^()(\d{1,2})(\d{2})$/); if (!m || +m[2] > 24 || +m[3] > 59) return t; const h = +m[2] >= 1 && +m[2] <= 6 && m[1] !== "오전" ? +m[2] + 12 : m[1] === "오후" && +m[2] < 12 ? +m[2] + 12 : +m[2], n = m[3] === "반" ? "30" : m[3]; return `${h}시${n && n !== "00" ? ` ${n}분` : ""}`; };
 const TR_GO = /출고|출하|리퍼[브프]|리피브|셀비지|샐비지|배차|배송|상차|작업/;
 function trFields(t, base) {
   const no = [...t.matchAll(new RegExp(TR_NO, "g"))].map(m => m[0]).pop(), a = trAmt(t), r = { ...a, plt: trPlt(t), day: trDay(t, base), time: trTime(t) }; if (no) r.no = no;
@@ -1096,7 +1119,8 @@ function trRoomParse(msgs, room, M) {   // 한 방(또는 붙여넣은 조각) �
       const nx = msgs.slice(mi + 1, mi + 3).filter(x => TR_OURS.test(x.who)).map(x => x.lines.join(" ")).join(" "), file = /^파일:.*입금\s*확인증/.test(t), say = /(입금\s*확인증|송금증|확인증).*(전달|공유|회신|전송)\s*드(?:립|려|리며|렸)/.test(t) && !/후|예정|하면/.test(t) || /입금\s*(완료|했)/.test(t) && !/하면|후|예정|될|되면/.test(t);
       if (c && c.rl >= mi - 2 && /^사진/.test(t)) { c.photo = true; return; }
       if (c && (file || say || /^사진$/.test(t) && (c.amt || c.photo) && !/계좌|확인\s*부탁|바코드|샘플/.test(nx))) return close(c, base);
-      if (!c || /^파일:/.test(t)) return; const ask = /\?|문의|공유\s*부탁|있으신|맞죠/.test(t), f = trFields(t, base);
+      const pz = done.filter(x => x.s === s && x.paid === base && !x.extra).pop(); if (!c && pz && !/^파일:/.test(t) && !/\?|까요|항상|보통/.test(t) && /입차|배차/.test(t)) { const z = trTime(t); if (z) pz.time = z; }
+      if (!c || /^파일:/.test(t)) return; const ask = /\?|문의|공유\s*부탁|있으신|맞죠|괜찮으|까요/.test(t), f = trFields(t, base); if (f.time && !ask && /입차|배차/.test(t)) c.time = f.time;
       if (/불가/.test(t) && /금주|셀비지/.test(t) && !c.amt) { delete cur[k]; return; }
       if (f.day && !ask && /진행|출고|인수|입차|배차|입금/.test(t) && !/마감|회의/.test(t.split("\n").find(l => /익일|내일/.test(l)) || "")) { c.day = f.day; c.said = true; }
       const yes = ask && msgs.slice(mi + 1).find(x => !TR_OURS.test(x.who)), okd = !ask || yes && /^(네|넵|예|맞)/.test(yes.lines[0].trim());
@@ -1104,7 +1128,7 @@ function trRoomParse(msgs, room, M) {   // 한 방(또는 붙여넣은 조각) �
     }
     if (/^(사진|파일:.*\.(jpg|png))/i.test(t)) { if (!c && done.some(x => x.s === s && x.paid === base)) return; if (c && !(c.only && c.base < base)) c.photo = true; else cur[k] = Object.assign(trBlank(s, base), { photo: true, only: true }); return; }
     const f = trFields(t, base), acctMsg = /계좌/.test(t), p = done.filter(x => x.s === s).pop(), after = p && p.paid === base && !c;
-    if (after || p && f.no && !f.amt && !c) { if (f.no) p.no ||= f.no; if (f.plt && !p.plt) p.plt = f.plt; if (after && f.add >= 1000) cur[k] = Object.assign(trBlank(s, base), { amt: f.add, plt: 0, day: base, extra: true, said: true, memo: "추가 입금" }); if (after) return; if (!f.day) return; }
+    if (after || p && f.no && !f.amt && !c) { if (after && f.time && /차량|배차|입차/.test(t)) p.time = f.time; if (f.no) p.no ||= f.no; if (f.plt && !p.plt) p.plt = f.plt; if (after && f.add >= 1000) cur[k] = Object.assign(trBlank(s, base), { amt: f.add, plt: 0, day: base, extra: true, said: true, memo: "추가 입금" }); if (after) return; if (!f.day) return; }
     if (c && /(차주|다음\s*주)(에|로)?\s*(미루|진행)|금일은? 진행 안/.test(t) && !f.amt) { delete cur[k]; return; }
     if (c && /(내일|익일)\s*다시|금액이?\s*변경될/.test(t) && !f.amt) { c.day = addDays(base, 1); c.said = true; c.amt = /변경될|말씀/.test(t) ? 0 : c.amt; return; }
     const tell = f.no || f.amt || f.plt || f.est || f.day && TR_GO.test(t) || f.day && c && !c.only && /진행|보내|결[제재]|변경|입금|목요일|금요일/.test(t); if (!tell && !(c && f.time)) { if (c && f.acct) c.acct.push(...f.acct); if (c && c.only && acctMsg) delete cur[k]; return; }
@@ -1122,7 +1146,7 @@ function trParse(text, M) {   // → [{요청}] : 아직 입금 전인 건. 모�
   T.split("\n").forEach(l => { if (/님과 카카오톡 대화\s*$/.test(l)) { rooms.push(b); b = { room: trRoom(l, M), L: [] }; } else b.L.push(l); }); rooms.push(b); let out = [], closed = []; const got = [];
   rooms.forEach(r => { const x = r.L.join("\n"); if (!x.trim()) return; const talk = /^\[[^\]]+\]\s*\[(오전|오후)/m.test(x) || r.room || /^\d{4}[년.].*(오전|오후).*,.*:/m.test(x), ms = splitKakao(x).filter(m => m.lines.join("").trim()).map(m => ({ ...m, lines: m.lines.filter(l => !/님이 .*(초대했습니다|나갔습니다)\.?$/.test(l)) }));
     const multi = ms.length && ms.every(m => !m.who || new Set(trStores(m.lines.join("\n"), M)).size > 1), E = multi && !r.room ? trLines(ms, M) : trRoomParse(ms, r.room, M), lim = r.room || /^-+\s*\d{4}년/m.test(x) ? addDays(today(), -4) : "";
-    E.forEach(e => { if (e.paid && e.no && e.paid >= addDays(today(), -30)) got.push(e); }); const open = E.filter(e => !e.paid && !(lim && (e.day || e.last || e.base) < lim)); out.push(...open); if (!open.length) { const last = {}; E.filter(e => e.paid && !e.extra).forEach(e => { last[e.s ? e.s.name : ""] = e; }); closed.push(...Object.values(last)); } });
+    E.forEach(e => { if (e.paid && (e.no || e.time) && e.paid >= addDays(today(), -30)) got.push(e); }); const open = E.filter(e => !e.paid && !(lim && (e.day || e.last || e.base) < lim)); out.push(...open); if (!open.length) { const last = {}; E.filter(e => e.paid && !e.extra).forEach(e => { last[e.s ? e.s.name : ""] = e; }); closed.push(...Object.values(last)); } });
   out.forEach(e => { e.notes = trNotes(e); }); out.closed = closed; out.nos = got; return out;
 }
 function trNotes(e) { const n = []; if (e.guess && e.s) n.push("점포는 보낸 사람 이름으로 정함"); if (e.day && !e.said) n.push("날짜 말이 없어 보낸 날로 넣음"); if (!e.amt && e.est) n.push(`예상 금액 ${won(e.est)}원 — 확정 금액 기다림`); else if (!e.amt && e.photo) n.push("금액이 사진에 있음 — 사진 보고 넣기"); if (e.addw) n.push(`추가 금액 ${won(e.addw)}원 말 있음 — 합계 확인`); if (e.bad) n.push(e.bad); if (e.acctw) n.push("계좌 바뀐다는 글 있음 — 통장사본과 대조"); return n; }
@@ -1168,7 +1192,7 @@ function trShotParse(q, M) {   // 두 번 읽은 값을 맞춰 봄
   const ta = trShotText(q, M, "a"), tb = trShotText(q, M, "b"), a = trParse(ta, M), b = trParse(tb, M), fix = (X, Y) => X.map((e, i) => { const o = Y.find(x => x.s === e.s && x.day === e.day) || (X.length === Y.length ? Y[i] : null), n = e.notes || (e.notes = []);
     [["amt", "금액", v => won(v) + "원"], ["plt", "PLT", v => v + "PLT"], ["no", "확정번호", v => v]].forEach(([k, w, f]) => { const y = o ? o[k] : 0; if (e[k] === y) return; if (k === "plt" && (!e[k] || !y) || k === "no" && (!e[k] || !y)) { e[k] ||= y; if (k === "plt") n.push(`캡처 PLT가 흐림 — ${f(e[k])} 맞는지 확인`); return; } n.push(`캡처 ${w}이(가) 흐림: ${[e[k], y].filter(Boolean).map(f).join(" / ")} — 보고 넣기`); e[k] = k === "no" ? "" : 0; });
     if (o && o.day && o.day !== e.day) { n.push(`캡처 출고일이 흐림: ${dLabel(e.day)} / ${dLabel(o.day)}`); e.day = ""; } n.push("캡처에서 읽음 — 그림과 대조"); e.cap = true; return e; });
-  const E = fix(a.length || !b.length ? a : b, a.length || !b.length ? b : a); E.closed = a.length || b.length ? [] : fix(a.closed, b.closed); E.nos = (a.nos || []).filter(e => (b.nos || []).some(o => o.no === e.no)); E.text = ta; return E;
+  const E = fix(a.length || !b.length ? a : b, a.length || !b.length ? b : a); E.closed = a.length || b.length ? [] : fix(a.closed, b.closed); E.nos = (a.nos || []).filter(e => (b.nos || []).some(o => o.no === e.no && o.time === e.time)); E.text = ta; return E;
 }
 
 const trDow = d => d ? new Date(d + "T00:00:00").getDay() : -1;
@@ -1195,13 +1219,14 @@ async function trPayWb(R, M, day) {
   if (R.length > 23) throw new Error("지출결의서 한 장에 23줄까지 들어갑니다. 나눠서 골라 주세요");
   const X = await loadExcel(), wb = new X.Workbook(); await wb.xlsx.load(Uint8Array.from(atob(TR_FORM), c => c.charCodeAt(0)).buffer);
   const ws = wb.getWorksheet("지출결의서"), d = new Date(day + "T00:00:00Z");
+  delete ws.properties.outlineProperties; ws.pageSetup.printArea = "A1:K44";   // b208: exceljs 가 이 설정을 잘못된 순서로 써서 엑셀이 "내용에 문제" 라고 함
   const me = /데모|^$/.test(S.user?.name || "") ? "이동주" : S.user.name.trim(); ws.getCell("B6").value = me; ws.getCell("I9").value = me === "이동주" ? "이 동 주 과장" : me; ws.getCell("C9").value = d; ws.getCell("D39").value = d;
   for (let i = 15; i <= 37; i++) { const r = R[i - 15]; ws.getRow(i).hidden = !r && i > 26; ws.getCell("A" + i).value = r ? r.store : null; ws.getCell("D" + i).value = r ? M.stores.find(s => s.name === r.store).acct : null; ws.getCell("I" + i).value = r ? r.amt : null; }
   ws.getCell("I38").value = { formula: "SUM(I15:K37)", result: R.reduce((a, r) => a + r.amt, 0) };
   const s0 = M.stores.find(s => s.name === R[0].store); ws.getCell("D42").value = s0.holder; ws.getCell("J42").value = s0.bank;
   wb.views = [{ activeTab: 0 }]; return { wb, ws, cols: 11, rows: 45 };
 }
-const TR_H = ["NO", "출고일", "시간", "상차지", "확정번호", "PLT", "도착지", "상차지 주소", "상차지 담당자", "상차지 연락처", "도착지 주소", "비고"];
+const TR_H = ["NO", "출고일", "입차 시간", "상차지", "확정번호", "PLT", "도착지", "상차지 주소", "상차지 담당자", "상차지 연락처", "도착지 주소", "비고"];
 const trSort = R => R.slice().sort((a, b) => a.day.localeCompare(b.day) || a.to.localeCompare(b.to) || a.store.localeCompare(b.store));
 async function trGoWb(R, M) {
   const X = await loadExcel(), wb = new X.Workbook(), ws = wb.addWorksheet("배차요청서", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 1 }, views: [{ state: "frozen", ySplit: 3 }] });
@@ -1237,7 +1262,7 @@ async function trPrint(kind, R, M, day) {   // A4 한 장에 맞춰 줄여서 �
   await new Promise(r => setTimeout(r, 30)); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000);
 }
 const trGoText = (R, M) => [...new Set(R.map(r => r.day))].sort().map(d => { const L = trSort(R.filter(r => r.day === d)); return `[트레이더스 배차 요청] ${dLabel(d)} · ${L.length}건 ${L.reduce((a, r) => a + r.plt, 0)}plt\n\n` + L.map(r => { const s = M.stores.find(x => x.name === r.store), k = M.kk.find(x => x.name === r.to);
-  return `트레이더스${r.store} -> ${r.to} ${r.plt}plt${r.time ? " " + r.time : ""}\n상차지: ${s.addr} / ${[s.mgr, s.tel].filter(Boolean).join(" ")}\n하차지: ${k.addr}${r.no ? "\n확정번호 " + r.no : ""}${r.memo ? "\n" + r.memo : ""}`; }).join("\n\n"); }).join("\n\n");
+  return `트레이더스${r.store} -> ${r.to} ${r.plt}plt${r.time ? `\n입차 시간: ${r.time}` : ""}\n상차지: ${s.addr} / ${[s.mgr, s.tel].filter(Boolean).join(" ")}\n하차지: ${k.addr}${r.no ? "\n확정번호 " + r.no : ""}${r.memo ? "\n" + r.memo : ""}`; }).join("\n\n"); }).join("\n\n");
 // 계좌 파일을 넣기 전에도 캡처는 읽히게: 점포 코드 · 이름만(계좌 · 담당자 · 주소는 공개 저장소에 넣지 않음). 끝에 - = 거래중지
 const TR_BASE = { base: true, name: "", kk: [], stores: "2001구성점;2002송림점;2003월평점;2004서면점-;2005비산점;2006안산점;2007천안점;2008양산점-;2009수원점;2010일산점-;2011하남점;2012고양점-;2013군포점;2014김포점-;2015위례점;2016월계점;2017부천점;2018명지점-;2019안성점;2020연산점-;2021동탄점;2022수원화서점;2023마곡점-;2024구월점".split(";").map(x => ({ code: x.slice(0, 4), name: x.slice(4).replace("-", ""), on: !x.endsWith("-"), acct: "", to: {}, talk: [] })) };
 function viewTraders(v) {
@@ -1249,18 +1274,18 @@ function viewTraders(v) {
       <div class="field" style="margin-top:12px"><label for="tr-text">글로 복사했으면 여기에 붙여넣기</label><textarea id="tr-text" rows="3" placeholder="안녕하세요 구성점 입니다 익일(24일) 리퍼브 3파렛트 금액은 1,234,500원 입니다">${esc(TR.text)}</textarea></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="tr-read" type="button">글 읽기</button><button class="btn sm" id="tr-add" type="button">한 줄 추가</button><span style="flex:1"></span>${M.base ? "" : `<span class="muted">계좌 ${M.stores.filter(s => s.on).length}곳 · ${fmtSec(M.at).slice(0, 10)}</span><label class="btn sm" style="display:inline-flex;align-items:center">계좌 파일 바꾸기<input type="file" id="tr-m" accept=".xlsx" hidden></label>`}<button class="btn sm danger" id="tr-clear" type="button" ${vis ? "" : "disabled"}>전체 삭제</button></div>
       ${(TR.shots || []).length ? `<div class="tr-shots">${TR.shots.map((x, i) => `<figure><a href="${x.url}" target="_blank" rel="noopener"><img src="${x.url}" alt="넣은 캡처 ${i + 1}"></a><figcaption><details><summary>읽은 글</summary><pre>${esc(x.text)}</pre></details><button class="btn sm ghost" type="button" data-sx="${i}" aria-label="캡처 ${i + 1} 치우기">✕</button></figcaption></figure>`).join("")}</div>` : ""}`}</div>
-  ${vis ? `<h2 class="tr-h">읽은 내용 확인</h2><div class="tbl-wrap trd" style="max-height:none"><table class="tbl"><thead><tr><th></th><th>확인</th><th>점포 · 계좌</th><th>금액(원)</th><th>PLT</th><th>출고일</th><th>시간</th><th>도착지</th><th>비고</th><th></th></tr></thead><tbody>${R.map((r, i) => { if (r.fin) return ""; const lk = r.paid ? "disabled" : "", c = C[i], bad = [...new Set([...c.pay, ...c.go])];
+  ${vis ? `<h2 class="tr-h">읽은 내용 확인</h2><div class="tbl-wrap trd" style="max-height:none"><table class="tbl"><thead><tr><th></th><th>확인</th><th>점포 · 계좌</th><th>금액(원)</th><th>PLT</th><th>출고일</th><th>입차 시간</th><th>도착지</th><th>비고</th><th></th></tr></thead><tbody>${R.map((r, i) => { if (r.fin) return ""; const lk = r.paid ? "disabled" : "", c = C[i], bad = [...new Set([...c.pay, ...c.go])];
       return `<tr data-r="${i}"><td><input type="checkbox" class="ck" data-f="off" ${r.off ? "" : "checked"} aria-label="넣기"></td><td class="tr-ck">${bad.length ? `<span class="conf c-yellow">확인 필요</span><div>${bad.map(esc).join("<br>")}</div>` : `<span class="conf c-green">${r.paid && !r.sent ? "배차요청서 남음" : r.sent && !r.paid ? "지출결의서 남음" : "준비됨"}</span>`}${c.redo ? `<button class="btn sm" data-redo type="button">다시 만들기 허용</button>` : ""}${c.warn.map(w => `<div class="kmeta">${esc(w)}</div>`).join("")}</td><td><select data-f="store" ${lk} aria-label="점포"><option value="">고르기</option>${M.stores.map(s => `<option ${s.name === r.store ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><div class="kmeta num">${esc(c.s?.acct || (M.base ? "계좌 파일 넣으면 채워짐" : "계좌 없음"))}</div>${r.no ? `<div class="kmeta num">확정 ${esc(r.no)}</div>` : ""}</td>
         <td><input data-f="amt" ${lk} value="${r.amt ? won(r.amt) : ""}" style="width:110px;text-align:right" inputmode="numeric" aria-label="금액"></td><td><input data-f="plt" value="${r.plt || ""}" style="width:52px;text-align:right" inputmode="numeric" aria-label="PLT"></td>
-        <td><input type="date" data-f="day" value="${esc(r.day)}" aria-label="출고일">${r.day ? `<div class="kmeta">${dLabel(r.day)}</div>` : ""}</td><td><input data-f="time" value="${esc(r.time)}" style="width:70px" aria-label="시간"></td>
+        <td><input type="date" data-f="day" value="${esc(r.day)}" aria-label="출고일">${r.day ? `<div class="kmeta">${dLabel(r.day)}</div>` : ""}</td><td><input data-f="time" value="${esc(r.time)}" style="width:96px" placeholder="12시 30분" aria-label="입차 시간"></td>
         <td><select data-f="to" aria-label="도착지"><option value="">고르기</option>${M.kk.map(k => `<option ${k.name === r.to ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select>${r.to ? `<div class="kmeta">${r.toBy ? "직접 고름" : "분배표"}</div>` : ""}</td><td><input data-f="memo" value="${esc(r.memo)}" style="width:110px" aria-label="비고"></td>
         <td><button class="btn sm ghost" data-del type="button" aria-label="이 줄 지우기">✕</button></td></tr>`; }).join("")}</tbody></table></div>
     ` : ""}${M && (vis || H.length || R.some(r => r.fin)) ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:12px;margin-top:12px;align-items:start"><div class="card"><h2>지출결의서 <span class="muted" style="font-weight:400">이번 장</span></h2><p class="sub">${pay.length}건 · 합계 <b class="num">${won(sum)}원</b>${wp.length > pay.length ? ` · <span style="color:var(--bad);font-weight:700">아직 못 넣은 줄 ${wp.length - pay.length}건</span>` : ""}</p>
       <div class="row"><button class="btn primary" id="tr-pp" type="button" ${pay.length ? "" : "disabled"}>1장 출력</button><button class="btn" id="tr-pay" type="button" ${pay.length ? "" : "disabled"}>엑셀 받기</button><label class="row" style="gap:6px;font-weight:700">작성일 <input type="date" id="tr-pd" class="onb-in" value="${TR.pd || today()}"></label></div><div class="tr-pv" data-pv="pay">${pay.length ? "" : `<p class="muted">새로 넣은 건이 없습니다</p>`}</div></div>
     <div class="card"><h2>더한물류 배차 요청 <span class="muted" style="font-weight:400">이번 장</span></h2><p class="sub">${go.length}건 · <b class="num">${go.reduce((a, r) => a + r.plt, 0)}PLT</b>${wg.length > go.length ? ` · <span style="color:var(--bad);font-weight:700">아직 못 넣은 줄 ${wg.length - go.length}건</span>` : ""}</p>
-      <div class="row"><button class="btn primary" id="tr-cp" type="button" ${go.length ? "" : "disabled"}>카톡 글 복사</button><button class="btn" id="tr-gp" type="button" ${go.length ? "" : "disabled"}>1장 출력</button><button class="btn" id="tr-go" type="button" ${go.length ? "" : "disabled"}>엑셀 받기</button></div>${go.length ? `<pre class="tr-msg">${esc(trGoText(go, M))}</pre>` : ""}<div class="tr-pv" data-pv="go">${go.length ? "" : `<p class="muted">새로 넣은 건이 없습니다</p>`}</div></div></div>
+      <div class="row"><button class="btn primary" id="tr-cp" type="button" ${go.length ? "" : "disabled"}>카톡 글 복사</button><button class="btn" id="tr-gp" type="button" ${go.length ? "" : "disabled"}>1장 출력</button><button class="btn" id="tr-go" type="button" ${go.length ? "" : "disabled"}>엑셀 받기</button></div>${wg.length ? `<div class="tr-tms"><b>입차 시간</b>${wg.map(r => `<div class="row"><span class="tr-tn">${esc(r.store || "점포 없음")}${r.day ? ` <span class="muted">${dLabel(r.day)}</span>` : ""}</span><input data-tm="${esc(r.id)}" value="${esc(r.time)}" placeholder="카톡에 없음 — 직접" aria-label="${esc(r.store)} 입차 시간">${["12시 30분", "13시", "14시"].map(x => `<button class="btn sm${r.time === x ? " primary" : ""}" type="button" data-tq="${esc(r.id)}">${x}</button>`).join("")}</div>`).join("")}</div>` : ""}${go.length ? `<pre class="tr-msg">${esc(trGoText(go, M))}</pre>` : ""}<div class="tr-pv" data-pv="go">${go.length ? "" : `<p class="muted">새로 넣은 건이 없습니다</p>`}</div></div></div>
     ${(L => L.length ? `<div class="card" style="margin-top:12px"><h2>확정번호 <span class="muted" style="font-weight:400">나중에 받는 칸 · 기다리는 건 ${L.filter(r => !r.no).length}</span></h2><p class="sub">번호가 온 카톡을 위에 넣으면 맞는 건에 붙습니다. 직접 써도 됩니다.</p>${L.map(r => `<div class="row tr-hs"><span><b>${esc(r.store)}</b> · ${dLabel(r.day)} · <span class="num">${won(r.amt)}원 · ${r.plt || "-"}PLT</span></span><span style="flex:1"></span><input data-no="${esc(r.id)}" value="${esc(r.no)}" placeholder="아직 안 옴" inputmode="numeric" style="width:170px" aria-label="${esc(r.store)} 확정번호">${(n => n && (M.stores.find(s => s.name === r.store) || {}).code !== n[2] ? `<span class="conf c-yellow">다른 점포 번호</span>` : r.no && !n ? `<span class="conf c-yellow">형식이 다름</span>` : "")(r.no.match(TR_NO))}</div>`).join("")}</div>` : "")(R.filter(r => !r.extra && (r.paid || r.sent) && r.store).sort((a, b) => !!a.no - !!b.no || b.day.localeCompare(a.day)))}
-    ${H.length ? `<div class="card" style="margin-top:12px"><h2>낸 묶음</h2>${H.map((h, i) => `<div class="row tr-hs"><span><b>${h.kind === "pay" ? "지출결의서" : "배차요청서"}</b> · ${fmtSec(h.at).slice(0, 16)} · ${h.rows.length}건 · <span class="num">${h.kind === "pay" ? won(h.rows.reduce((a, r) => a + r.amt, 0)) + "원" : h.rows.reduce((a, r) => a + r.plt, 0) + "PLT"}</span> · <span class="muted">${h.rows.map(r => esc(r.store)).join(", ")}</span></span><span style="flex:1"></span><button class="btn sm" type="button" data-hp="${i}">다시 출력</button><button class="btn sm" type="button" data-hu="${i}">되돌리기</button></div>`).join("")}</div>` : ""}` : ""}`;
+    ${H.length ? `<div class="card" style="margin-top:12px"><h2>낸 묶음</h2>${H.map((h, i) => `<div class="row tr-hs"><span><b>${h.kind === "pay" ? "지출결의서" : "배차요청서"}</b> · ${fmtSec(h.at).slice(0, 16)} · ${h.rows.length}건 · <span class="num">${h.kind === "pay" ? won(h.rows.reduce((a, r) => a + r.amt, 0)) + "원" : h.rows.reduce((a, r) => a + r.plt, 0) + "PLT"}</span> · <span class="muted">${h.rows.map(r => esc(r.store)).join(", ")}</span></span><span style="flex:1"></span><button class="btn sm" type="button" data-hp="${i}">다시 출력</button><button class="btn sm" type="button" data-hx="${i}">엑셀</button><button class="btn sm" type="button" data-hu="${i}">되돌리기</button></div>`).join("")}</div>` : ""}` : ""}`;
   const mf = async f => { if (!f) return; try { const m = await trReadMaster(f); if (!trPut("master", m)) return; R.forEach(r => { const s = m.stores.find(x => x.name === r.store); if (s && !r.toBy && !r.fin) r.to = trDest(s, r.day); }); keep(); toast(`거래처 ${m.stores.filter(s => s.on).length}곳 · 킹콩 매장 ${m.kk.length}곳 읽음`); re(); } catch (e) { toast("기준정보를 읽지 못했습니다: " + e.message); } };
   const mi = $("#tr-m", v); if (mi) mi.onchange = e => mf(e.target.files[0]);
   const add = (e, x) => { const day = e.day || ""; R.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), store: e.s?.name || "", no: e.no || "", amt: e.amt || 0, plt: e.plt || 0, day, time: e.time || "", to: trDest(e.s, day), toBy: false, memo: e.memo || "", off: false, paid: "", notes: e.notes || [], acct: e.acct || [], extra: !!e.extra, ...x }); };
@@ -1270,14 +1295,14 @@ function viewTraders(v) {
       if (o.paid && ch.includes("amt")) { add(e, { notes: [...(e.notes || []), `이 점포는 ${dLabel(o.paid)} ${won(o.amt)}원으로 지출결의서를 만들었음 — 금액이 바뀐 건지 확인`], off: true }); n++; return; }
       const af = o.sent ? ch.filter(k => ["plt", "day", "time"].includes(k)) : [], was = af.map(k => `${{ plt: "PLT", day: "출고일", time: "시간" }[k]} ${k === "day" ? dLabel(o.day) : o[k] || "없음"} → ${k === "day" ? dLabel(e.day) : e[k]}`); ch.forEach(k => { o[k] = e[k]; }); o.notes = e.notes || [];
       if (af.length) { o.sent = ""; o.fin = false; o.notes.push(`배차요청서 낸 뒤 바뀜(${was.join(", ")}) — 더한물류에 다시 알리기`); } if (e.acct && e.acct.length) o.acct = e.acct; if (ch.includes("day") && !o.toBy) o.to = trDest(e.s, o.day); if (ch.length) u++; else d++; });
-    let z = 0; if (!L.length && !q.t.ok.length && !q.t.lost.length) (L.closed || []).forEach(e => { if (R.some(r => r.store === e.s?.name && r.day === e.day)) return; add(e, { off: true, closed: true, notes: [`${dLabel(e.paid)} 입금확인증 보낸 끝난 건 — 다시 만들 때만 체크`] }); z++; }); return { n, u, d, z, no: q.t.ok, lost: q.t.lost }; };
-  const say = r => toast([r.n && `${r.n}건 읽음`, r.u && `${r.u}건 바뀐 값으로 고침`, r.d && `이미 있는 ${r.d}건`, (r.no || []).length && `확정번호 붙임: ${r.no.join(", ")}`, (r.lost || []).length && `확정번호 ${r.lost.join(", ")}은(는) 맞는 건을 못 찾음 — 아래 칸에 직접 넣어 주세요`, r.z && `새 요청 없음 · 끝난 건 ${r.z}건은 체크를 풀어 둠`].filter(Boolean).join(" · ") || "새 요청을 찾지 못했습니다. [한 줄 추가]로 넣어 주세요");
+    let z = 0; if (!L.length && !q.t.ok.length && !q.t.lost.length && !q.t.tm.length) (L.closed || []).forEach(e => { if (R.some(r => r.store === e.s?.name && r.day === e.day)) return; add(e, { off: true, closed: true, notes: [`${dLabel(e.paid)} 입금확인증 보낸 끝난 건 — 다시 만들 때만 체크`] }); z++; }); return { n, u, d, z, no: q.t.ok, lost: q.t.lost, tm: q.t.tm }; };
+  const say = r => toast([r.n && `${r.n}건 읽음`, r.u && `${r.u}건 바뀐 값으로 고침`, r.d && `이미 있는 ${r.d}건`, (r.tm || []).length && `입차 시간 넣음: ${r.tm.join(", ")}`, (r.no || []).length && `확정번호 붙임: ${r.no.join(", ")}`, (r.lost || []).length && `확정번호 ${r.lost.join(", ")}은(는) 맞는 건을 못 찾음 — 아래 칸에 직접 넣어 주세요`, r.z && `새 요청 없음 · 끝난 건 ${r.z}건은 체크를 풀어 둠`].filter(Boolean).join(" · ") || "새 요청을 찾지 못했습니다. [한 줄 추가]로 넣어 주세요");
   // 확정번호는 출고 뒤에 옴 → 새 줄을 만들지 않고, 같은 점포의 번호 없는 건(번호 속 날짜와 가까운 출고일)에 붙임
   const gap = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
   const putNo = (no, s0) => { if (R.some(r => r.no === no)) return "dup"; const n = no.match(TR_NO), s = M.stores.find(x => x.code === n[2]) || s0, d = `${n[1].slice(0, 4)}-${n[1].slice(4, 6)}-${n[1].slice(6)}`; if (!s) return "";
     const c = R.filter(r => r.store === s.name && !r.no && !r.extra && !r.closed && r.day && gap(r.day, d) >= -1 && gap(r.day, d) <= 7).sort((a, b) => Math.abs(gap(a.day, d)) - Math.abs(gap(b.day, d)))[0]; if (!c) return ""; c.no = no; return c.store; };
-  const nos = L => { const t = { ok: [], lost: [] }; const keepL = L.filter(e => { if (!e.no || e.amt || e.plt) return true; const x = putNo(e.no, e.s); if (x === "dup") t.ok.push("이미 있음"); else if (x) t.ok.push(x); else t.lost.push(e.no); return false; }); (L.nos || []).forEach(e => { const x = putNo(e.no, e.s); if (x && x !== "dup") t.ok.push(x); }); keepL.closed = L.closed || []; return { L: keepL, t }; };
-  const files = async F => { F = [...F]; const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [] }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
+  const nos = L => { const t = { ok: [], lost: [], tm: [] }; const keepL = L.filter(e => { if (!e.no || e.amt || e.plt) return true; const x = putNo(e.no, e.s); if (x === "dup") t.ok.push("이미 있음"); else if (x) t.ok.push(x); else t.lost.push(e.no); return false; }); (L.nos || []).forEach(e => { if (e.time && e.paid >= today()) { const r = R.find(r => e.s && r.store === e.s.name && r.day === e.paid && !r.extra && !r.sent && r.time !== e.time); if (r) { r.time = e.time; t.tm.push(r.store); } } if (!e.no) return; const x = putNo(e.no, e.s); if (x && x !== "dup") t.ok.push(x); }); keepL.closed = L.closed || []; return { L: keepL, t }; };
+  const files = async F => { F = [...F]; const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [] }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
     const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
     for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const E = trShotParse(await trShot(im[i]), M); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
     if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
@@ -1286,13 +1311,13 @@ function viewTraders(v) {
   $("#tr-text", v).onpaste = e => { if (e.clipboardData.getData("text/plain").trim()) setTimeout(() => { const b = $("#tr-read"); if (b && S.tab === "traders") b.click(); }, 30); };
   $("#tr-f", v).onchange = e => files(e.target.files); const dz = $("#tr-text", v).closest(".card"); dz.ondragover = e => { e.preventDefault(); dz.classList.add("tr-on"); }; dz.ondragleave = () => dz.classList.remove("tr-on"); dz.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); dz.classList.remove("tr-on"); files(e.dataTransfer.files); };
   $$("[data-sx]", v).forEach(b => b.onclick = () => { URL.revokeObjectURL(TR.shots.splice(+b.dataset.sx, 1)[0].url); re(); });
-  $("#tr-read", v).onclick = () => { if (!TR.text.trim()) return toast("붙여넣을 내용이 없습니다"); const r = take(trParse(TR.text, M)); if (r.n + r.u + r.d + r.z + r.no.length) TR.text = ""; keep(); say(r); re(); };
+  $("#tr-read", v).onclick = () => { if (!TR.text.trim()) return toast("붙여넣을 내용이 없습니다"); const r = take(trParse(TR.text, M)); if (r.n + r.u + r.d + r.z + r.no.length + r.tm.length) TR.text = ""; keep(); say(r); re(); };
   $("#tr-add", v).onclick = () => { add({}); keep(); re(); };
   $("#tr-clear", v).onclick = () => { if (!confirm("표를 모두 지울까요?")) return; const old = JSON.stringify(R); trPut("rows", R.filter(r => r.fin)); (TR.shots || []).forEach(x => URL.revokeObjectURL(x.url)); TR.shots = []; re(); actionToast("모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); if (S.tab === "traders") viewTraders($("#view")); }); };
   $$("[data-r]", v).forEach(tr => { const r = R[+tr.dataset.r]; const rd = $("[data-redo]", tr); if (rd) rd.onclick = () => { if (!confirm(`${r.store} ${r.no || won(r.amt) + "원"}은(는) 이미 지출결의서에 넣었습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); trKeys(r).forEach(k => delete dn[k]); trPut("done", dn); re(); };
     $("[data-del]", tr).onclick = () => { R.splice(+tr.dataset.r, 1); keep(); re(); };
     $$("[data-f]", tr).forEach(i => i.onchange = () => { const k = i.dataset.f, val = i.value.trim(), s = () => M.stores.find(x => x.name === r.store);
-      if (k === "off") r.off = !i.checked; else if (k === "amt" || k === "plt") r[k] = +val.replace(/[^\d]/g, "") || 0; else r[k] = k === "time" && /^\d{1,2}$/.test(val) ? val + "시" : val;
+      if (k === "off") r.off = !i.checked; else if (k === "amt" || k === "plt") r[k] = +val.replace(/[^\d]/g, "") || 0; else r[k] = k === "time" ? trHm(val) : val;
       if (k === "amt" || k === "plt" || k === "day") r.notes = (r.notes || []).filter(n => !(k === "day" ? /보낸 날로|출고일이/ : k === "amt" ? /금액/ : /PLT가/).test(n)); if (k === "to") r.toBy = !!val; if ((k === "store" || k === "day") && !r.toBy) r.to = trDest(s(), r.day); if (r.sent && ["store", "plt", "day", "time", "to"].includes(k)) { r.sent = ""; r.notes = [...(r.notes || []), "배차요청서 낸 뒤 바꿈 — 더한물류에 다시 알리기"]; } keep(); re(); }); });
   const pd = $("#tr-pd", v); if (pd) pd.onchange = e => { TR.pd = e.target.value; re(); };
   const pday = () => $("#tr-pd", v).value || today(), live = () => S.tab === "traders" && viewTraders($("#view"));
@@ -1304,8 +1329,11 @@ function viewTraders(v) {
         await new Promise(r => setTimeout(r, 300)); if (confirm(`${how === "print" ? "출력이 잘 됐나요?" : "엑셀을 잘 받았나요?"}\n\n[확인] 이 ${L.length}건을 빼고 다음 장을 새로 시작\n[취소] 그대로 두고 계속 쌓기`)) fin(kind, L, day); else b.disabled = false; } catch (e) { toast(e.message); b.disabled = false; } }; };
   [["#tr-pp", "pay", pay, "print"], ["#tr-pay", "pay", pay, "xlsx"], ["#tr-gp", "go", go, "print"], ["#tr-go", "go", go, "xlsx"]].forEach(([q, k, L, h]) => { const b = $(q, v); if (b) b.onclick = () => out(k, L, h)(b); });
   const bc = $("#tr-cp", v); if (bc) bc.onclick = async () => { const t = trGoText(go, M); try { await navigator.clipboard.writeText(t); actionToast("배차 요청 글을 복사했습니다", "보냈음 — 이번 장에서 빼기", () => fin("go", go, today())); } catch (_) { shareText(t); } };
+  const setTm = (id, t) => { const r = R.find(x => x.id === id); if (!r) return; r.time = trHm(t); keep(); re(); };
+  $$("[data-tm]", v).forEach(i => i.onchange = () => setTm(i.dataset.tm, i.value)); $$("[data-tq]", v).forEach(b => b.onclick = () => setTm(b.dataset.tq, b.textContent));
   $$("[data-no]", v).forEach(i => i.onchange = () => { const r = R.find(x => x.id === i.dataset.no); if (!r) return; r.no = i.value.replace(/\s/g, ""); keep(); re(); });
   $$("[data-hp]", v).forEach(b => b.onclick = () => { const h = H[+b.dataset.hp]; trPrint(h.kind, h.rows, M, h.day).catch(e => toast(e.message)); });
+  $$("[data-hx]", v).forEach(b => b.onclick = async () => { const h = H[+b.dataset.hx]; try { trSave(await (await trWb(h.kind, h.rows, M, h.day)).wb.xlsx.writeBuffer(), `${h.kind === "pay" ? "지출결의서" : "배차요청서"}_트레이더스_${(h.day || today()).replace(/-/g, "")}${h.rows.length === 1 ? "_" + h.rows[0].store : ""}.xlsx`); } catch (e) { toast(e.message); } });
   $$("[data-hu]", v).forEach(b => b.onclick = () => { const h = H[+b.dataset.hu]; if (h.kind === "pay" && !confirm("이 지출결의서를 되돌리면 같은 건을 다시 낼 수 있게 됩니다. 이미 송금했다면 되돌리지 마세요. 되돌릴까요?")) return; const dn = trGet("done", {});
     h.rows.forEach(x => { let r = R.find(q => q.id === x.id); if (!r) { r = { ...x }; R.push(r); } if (h.kind === "pay") { trKeys(x).forEach(q => { if (dn[q] && dn[q].id === x.id) delete dn[q]; }); r.paid = ""; } else r.sent = ""; r.fin = ""; }); trPut("done", dn); trPut("hist", H.filter(q => q.id !== h.id)); keep(); re(); });
   // 이번 장 미리보기(출력물과 같은 모양)
@@ -6572,7 +6600,8 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 207, who: ["admin"], t: "[출고통보 › 쿠팡] 다시 배차된 곳은 마지막 차량만 통보문에 — 앞 차량은 옆에 사유(회차 · 주소 변경 등)와 함께 따로 표시 · 카톡의 상차지 주소 변경도 반영" },
+  { b: 208, who: ["admin"], t: "[출고통보 › 트레이더스] 지출결의서 엑셀을 열 때 '내용에 문제가 있습니다' 뜨던 것 고침 · 입차 시간 칸(카톡에서 자동) · 낸 묶음에서 엑셀 다시 받기 · [쿠팡] 회차는 대화방 글을 보고 판단(글이 없으면 빼지 않고 확인 필요)" },
+  { b: 207, who: ["admin"], t: "[출고통보 › 쿠팡] 대화방의 회차 · 취소 글을 보고 다시 배차된 곳은 마지막 차량만 통보문에 — 앞 차량은 옆에 사유(회차 · 주소 변경 등)와 함께 따로 표시 · 카톡의 상차지 주소 변경도 반영" },
   { b: 206, who: ["admin"], t: "[출고통보 › 트레이더스] 지출결의서를 킹콩 최신 양식으로 · [출고통보 › 트레이더스] 확정번호는 나중에 — 요청 표에서 빼고, 낸 건 아래에 따로 모음 · 번호 온 카톡을 넣으면 맞는 건에 자동으로 붙음" },
   { b: 205, who: ["admin"], t: "[출고통보 › 트레이더스] 첫 화면을 카톡 캡처 넣기로 — 화면 아무 데서나 Ctrl+V · 더한물류에 보낼 글을 바로 보여 줌" },
   { b: 204, who: ["admin"], t: "[출고통보] 쿠팡 / 트레이더스로 나눔 — 트레이더스는 출고통보 안으로 옮김" },
