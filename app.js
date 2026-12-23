@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "184";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "185";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1149,12 +1149,12 @@ const cbState = () => ({ src: "", dim: "month", mon: today().slice(0, 7), weeks:
 // b184: 목록 창 오른쪽 — 상차지(센터)별 운행 횟수 · 금액 점유율
 function clsShareHtml(L) {
   const amt = d => (d.status === "canceled" ? 0 : (+d.base_fare || 0) + (+d.extra_fare || 0)) + (+d.return_fare || 0), g = {};
-  L.forEach(d => { const k = (d.from_place || "(미기재)").trim(); const o = g[k] ||= { n: 0, a: 0 }; o.n++; o.a += amt(d); });
-  const N = L.length, A = Object.values(g).reduce((s, o) => s + o.a, 0), R = Object.entries(g).sort((x, y) => y[1].a - x[1].a || y[1].n - x[1].n), pc = (v, t) => t ? (Math.round(v / t * 1000) / 10).toFixed(1) + "%" : "-";
-  return `<h4 style="margin:0 0 6px">상차지(센터)별 점유율</h4><p class="muted" style="margin:0 0 8px;font-size:13px">횟수 = 운행 건수 · 금액 = 기본 + 추가 + 회차 · 머리글을 누르면 정렬</p>
-    <div class="tbl-wrap" style="max-height:calc(100vh - 190px)"><table class="tbl"><thead><tr><th>상차지</th><th class="r">횟수</th><th class="r">횟수 %</th><th class="r">금액</th><th class="r">금액 %</th><th style="width:22%"></th></tr></thead><tbody>
-    ${R.map(([k, o]) => `<tr><td>${esc(k)}</td><td class="r num">${o.n.toLocaleString()}</td><td class="r num">${pc(o.n, N)}</td><td class="r num">${won(o.a)}</td><td class="r num"><b>${pc(o.a, A)}</b></td><td><div class="cls-bar"><i style="width:${A ? o.a / A * 100 : 0}%"></i><s style="width:${N ? o.n / N * 100 : 0}%"></s></div></td></tr>`).join("")}
-    <tr class="grand"><td>합계 ${R.length}곳</td><td class="r num">${N.toLocaleString()}</td><td class="r num">100%</td><td class="r num">${won(A)}</td><td class="r num">100%</td><td></td></tr></tbody></table></div>
+  L.forEach(d => { const k = (d.from_place || "(미기재)").trim(); const o = g[k] ||= { n: 0, a: 0, p: 0 }; o.n++; o.a += amt(d); if (d.status !== "canceled") o.p += +d.plt_qty || 0; });
+  const N = L.length, A = Object.values(g).reduce((s, o) => s + o.a, 0), P = Object.values(g).reduce((s, o) => s + o.p, 0), p1 = v => (Math.round(v * 10) / 10).toLocaleString(), R = Object.entries(g).sort((x, y) => y[1].a - x[1].a || y[1].n - x[1].n), pc = (v, t) => t ? (Math.round(v / t * 1000) / 10).toFixed(1) + "%" : "-";
+  return `<h4 style="margin:0 0 6px">상차지(센터)별 점유율</h4><p class="muted" style="margin:0 0 8px;font-size:13px">횟수 = 운행 건수 · PLT = 실은 PLT(취소 빼고) · 금액 = 기본 + 추가 + 회차 · 머리글을 누르면 정렬</p>
+    <div class="tbl-wrap" style="max-height:calc(100vh - 190px)"><table class="tbl"><thead><tr><th>상차지</th><th class="r">횟수</th><th class="r">횟수 %</th><th class="r">PLT</th><th class="r">PLT %</th><th class="r">금액</th><th class="r">금액 %</th><th style="width:16%"></th></tr></thead><tbody>
+    ${R.map(([k, o]) => `<tr><td>${esc(k)}</td><td class="r num">${o.n.toLocaleString()}</td><td class="r num">${pc(o.n, N)}</td><td class="r num">${o.p ? p1(o.p) : "-"}</td><td class="r num">${o.p ? pc(o.p, P) : "-"}</td><td class="r num">${won(o.a)}</td><td class="r num"><b>${pc(o.a, A)}</b></td><td><div class="cls-bar"><i style="width:${A ? o.a / A * 100 : 0}%"></i><s style="width:${N ? o.n / N * 100 : 0}%"></s></div></td></tr>`).join("")}
+    <tr class="grand"><td>합계 ${R.length}곳</td><td class="r num">${N.toLocaleString()}</td><td class="r num">100%</td><td class="r num">${p1(P)}</td><td class="r num">100%</td><td class="r num">${won(A)}</td><td class="r num">100%</td><td></td></tr></tbody></table></div>
     <p class="muted" style="font-size:12px;margin:6px 0 0">막대: 진한 색 = 금액 점유율 · 연한 줄 = 횟수 점유율</p>`;
 }
 function costListSheet(L, title, onRow) {
@@ -6040,7 +6040,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 184, who: ["admin", "center"], t: "물류비 줄 누르면 오른쪽에 상차지별 횟수 · 금액 점유율" },
+  { b: 185, who: ["admin", "center"], t: "물류비 줄 누르면 오른쪽에 상차지별 횟수 · PLT · 금액 점유율" },
   { b: 183, who: ["admin", "center", "vendor", "store"], t: "바뀐 점 목록을 짧게 정리" },
   { b: 182, who: ["admin"], t: "메뉴 정리 — 수정 기록 · 개선 요청 · 접속 현황은 [설정] 안으로" },
   { b: 182, who: ["center", "admin"], t: "출고내역서 다시 올리면 자동 출고요청 수량도 새 파일대로" },
