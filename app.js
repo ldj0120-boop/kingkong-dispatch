@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "203";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "204";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -920,7 +920,7 @@ function viewNotice(v) {
   if (NT.flt === "new" && !by("new").length) NT.flt = "";
   const LB = { new: ["신규", "blue"], redo: ["다시 안내", "red"], hold: ["확인 필요", "yellow"], ready: ["보낼 준비", "green"], sent: ["보냄", "gray"] };
   const evs = st.evs.filter(e => !e.done), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
-  v.innerHTML = `<div class="card onb-top"><h2>출고통보 — 출고지 담당자에게 차량 안내</h2>
+  v.innerHTML = `<div class="card onb-top"><h2>쿠팡 — 출고지 담당자에게 차량 안내</h2>
     <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label></div>
     <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm"><b>출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
       <label class="onb-drop"><input type="file" id="nt-txt" accept=".txt"><b>카톡 대화 파일(.txt)</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.cars.length ? `차량 ${st.cars.length}대 읽음` : "배차방 대화 내보내기"}</small></label></div>
@@ -1282,15 +1282,17 @@ function viewTraders(v) {
 }
 
 const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["fb", "개선 요청"], ["access", "접속 현황"]];
+const NT_TABS = [["notice", "쿠팡"], ["traders", "트레이더스"]];   // b204: 출고통보 안에서 거래처별로
 const fbBadge = () => S.fbN ? ` <span class="nav-badge" title="답변 기다리는 개선 요청">${S.fbN}</span>` : "";
 function render() {
-  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["traders", "트레이더스"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
+  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
+  const ntG = !EMBED && NT_TABS.some(([k]) => k === S.tab);
   const setG = !EMBED && SET_TABS.some(([k]) => k === S.tab);   // b182: 수정 기록 · 개선 요청 · 접속 현황은 설정 안으로
   app.innerHTML = `
   <div class="top"><div class="top-in">
     <div class="brand"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span>
       <span>킹콩 물류 배차·정산<small>${esc(CFG.COMPANY || "킹콩백화점")} · 쿠팡 · 센터 · 고객배송 통합 대장 <span class="build-pill">build ${BUILD}</span></small></span></div>
-    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) ? 'aria-current="page"' : ""}>${l}${k === "setup" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
+    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) || (k === "notice" && ntG) ? 'aria-current="page"' : ""}>${l}${k === "setup" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
     <span class="sp"></span>
     <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)" title="기준 월"><input type="month" aria-label="기준 월" id="month" value="${S.month}" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel)"></label>
     ${EMBED ? `<a class="btn sm" href="${location.pathname}#ledger" target="_blank" rel="noopener">배차 앱 전체 열기 ↗</a>` : ""}${fsHtml()}<button class="btn sm bell" id="a-bell">${bellLabel()}</button><button type="button" class="btn sm" data-acct title="다른 매장 · 센터 화면으로">⇄ 계정 전환</button><button class="btn sm" id="man-btn" title="사용 설명서 · 입력 양식 안내">설명서 · 양식</button>
@@ -1298,6 +1300,7 @@ function render() {
   </div></div>
   ${["dash", "cost", "new", "ledger", "settle"].includes(S.tab) ? `<div class="chan-wrap">${chanBarHtml()}</div>` : ""}
   ${setG ? `<div class="chan-wrap"><nav class="nav nav-sub" aria-label="설정 메뉴">${SET_TABS.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}${k === "fb" ? fbBadge() : ""}${k === "access" && S.accN ? ` <span class="nav-badge live-badge" title="지금 접속 중(본사 · 이 기기 제외)">${S.accN}</span>` : ""}</button>`).join("")}</nav></div>` : ""}
+  ${ntG ? `<div class="chan-wrap"><nav class="nav nav-sub" aria-label="출고통보 거래처">${NT_TABS.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ""}>${l}</button>`).join("")}</nav></div>` : ""}
   <main id="view"></main>`;
   bindChanBar(app);
   $$(".nav button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; history.replaceState(null, "", "#" + S.tab); render(); }); bindSyncChip();
@@ -6538,6 +6541,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 204, who: ["admin"], t: "[출고통보] 쿠팡 / 트레이더스로 나눔 — 트레이더스는 출고통보 안으로 옮김" },
   { b: 203, who: ["admin"], t: "[트레이더스] 붙여넣을 때마다 지출결의서 · 배차요청서 한 장에 계속 쌓임 · 화면에서 바로 1장 출력 · 출력한 건은 빠지고 새 장 시작(되돌리기 · 다시 출력 가능)" },
   { b: 202, who: ["admin"], t: "[트레이더스] 카톡 캡처 붙여넣기 · 대화 내보내기 파일 넣기 · 나눠 온 글과 정정 금액을 한 건으로 합침 · 입금 끝난 건은 뺌 · 두 번 송금 막기" },
   { b: 201, who: ["admin"], t: "[트레이더스] 새 메뉴 — 카톡 요청 글로 지출결의서 · 배차요청서 만들기(계좌 · 도착지 자동)" },
