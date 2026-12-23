@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "189";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "190";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -800,10 +800,8 @@ function ntLoad(day) {
 }
 const ntSave = () => { try { localStorage.setItem(NT_KEY + NT.day, JSON.stringify(NT.d)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); } };
 const ntBook = () => { try { return JSON.parse(localStorage.getItem(NT_KEY + "book") || "{}"); } catch (_) { return {}; } };
-// b187: 보내는 사람(문자를 보낼 휴대폰) — 매번 달라질 수 있어 이 기기에 최근 8명까지 기억. 통보문 끝 '회신' 번호로 들어감
-const ntFrom = () => { try { const x = JSON.parse(localStorage.getItem(NT_KEY + "from") || "{}"); return { name: x.name || "", tel: x.tel || "", list: x.list || [] }; } catch (_) { return { name: "", tel: "", list: [] }; } };
-const ntFromSave = (name, tel) => { const o = ntFrom(), me = { name, tel }; const list = tel ? [me, ...o.list.filter(x => x.tel !== tel)].slice(0, 8) : o.list; try { localStorage.setItem(NT_KEY + "from", JSON.stringify({ ...me, list })); } catch (_) { toast("이 기기에 저장하지 못했습니다"); } };
-const ntReply = () => { const f = ntFrom(); return f.tel ? `회신: ${[f.name, f.tel].filter(Boolean).join(" ")}` : ""; };
+// 우리 매장 · 센터 · 창고 출발은 쿠팡 출고지가 아님(대장에 유형이 '쿠팡'으로 들어가 있어도 통보 목록에서 뺌)
+const ntOurs = n => /(점|센터|센타|창고)$/.test(n) && !/\d/.test(n);
 const ntIsHub = n => /HUB|허브/i.test(n || "");
 const ntBase = n => { const t = String(n || "").replace(/\s+/g, "").replace(/\(?(HUB|허브)\)?/ig, ""); return /^VF\d+/i.test(t) || /^TW\d+/i.test(t) ? t.toUpperCase().replace(/(센터|센타)$/, "") : resolvePlace(t, S.refs?.places); };
 const ntTels = s => (String(s || "").match(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/g) || []).map(ntTel);
@@ -838,7 +836,7 @@ function ntGroups(day) {
   const put = (g, d) => { if (d.plt_qty == null) g.noq = true; else g[ntIsHub(d.from_place) ? "hub" : "fc"] += +d.plt_qty || 0;
     ntTels(d.pickup_contact).forEach(t => g.tels.includes(t) || g.tels.push(t)); g.addr ||= d.pickup_addr || "";
     [["codes", d.ref_code], ["cats", d.category], ["grps", d.group_no], ["slots", d.time_slot], ["dests", d.to_place]].forEach(([k, v]) => { if (v && !g[k].includes(v)) g[k].push(v); }); };
-  all.filter(d => d.run_date === day).forEach(d => { const g = get(d.from_place); g.rows.push(d); if (d.status !== "canceled") { g.live = true; put(g, d); } });
+  all.filter(d => d.run_date === day && !ntOurs(ntBase(d.from_place))).forEach(d => { const g = get(d.from_place); g.rows.push(d); if (d.status !== "canceled") { g.live = true; put(g, d); } });
   const inDb = new Set(G.keys());
   st.sheet.forEach(d => { const b = ntBase(d.from_place); if (inDb.has(b)) return; const g = get(d.from_place); g.live = g.sheet = true; put(g, d); });
   for (const g of G.values()) {
@@ -878,17 +876,17 @@ function ntGroups(day) {
 function ntText(g, day) {
   const o = [], co = CFG.COMPANY || "킹콩백화점", carL = c => [c.plate, c.ton, [c.driver && c.driver + " 기사", c.phone].filter(Boolean).join(" ")].filter(Boolean).join(" / ");
   o.push(`[${co} ${g.kind === "cancel" ? "차량 취소 안내" : g.kind === "change" ? "차량 변경 안내" : "출고통보"}]`, `출고지: ${g.name}`, `출고일시: ${dLabel(day)}${g.slots.length ? " " + g.slots.join(" · ") : ""}`);
-  if (g.kind === "cancel") { o.push(`취소 차량: ${g.sentCars.join(", ")}`, g.live ? "새 차량이 정해지면 다시 안내드리겠습니다." : "이번 출고는 취소되었습니다."); if (ntReply()) o.push(ntReply()); return o.join("\n"); }
+  if (g.kind === "cancel") { o.push(`취소 차량: ${g.sentCars.join(", ")}`, g.live ? "새 차량이 정해지면 다시 안내드리겠습니다." : "이번 출고는 취소되었습니다."); return o.join("\n"); }
   if (g.kind === "change") { const out = g.sentCars.filter(p => !g.cars.some(c => c.plate === p)); if (out.length) o.push(`빠진 차량: ${out.join(", ")}`); }
   const cat = [g.cats.join(" · "), g.codes.length && "입차코드 " + g.codes.join(", "), g.grps.length && "그룹넘버 " + g.grps.join(", ")].filter(Boolean).join(" / "); if (cat) o.push("구분: " + cat);
   o.push(`수량: ${g.fc + g.hub} PLT${g.hub && g.fc ? ` (FC ${g.fc} + HUB ${g.hub})` : ""}`);
   g.cars.forEach((c, i) => o.push(`차량${g.cars.length > 1 ? i + 1 : ""}: ${carL(c)}`));
   if (g.addr) o.push("상차지: " + g.addr);
-  o.push(`수량 · 주소 · 담당자가 다르면 ${ntReply() ? "아래" : "이"} 번호로 회신 부탁드립니다.`); if (ntReply()) o.push(ntReply()); return o.join("\n");
+  o.push("수량 · 주소 · 담당자가 다르면 이 번호로 회신 부탁드립니다."); return o.join("\n");
 }
 async function ntMark(gs) {
   const at = new Date().toISOString(); let n = 0;
-  for (const g of gs) { const note = `${NT_MARK}${g.kind === "cancel" ? "취소 안내" : g.kind === "change" ? "변경 안내" : "보냄"} [${g.live ? g.cars.map(c => c.plate).join(",") : ""}]${ntFrom().name ? " · 보낸 사람 " + ntFrom().name : ""}`, d = g.rows.find(x => x.status !== "confirmed");
+  for (const g of gs) { const note = `${NT_MARK}${g.kind === "cancel" ? "취소 안내" : g.kind === "change" ? "변경 안내" : "보냄"} [${g.live ? g.cars.map(c => c.plate).join(",") : ""}]`, d = g.rows.find(x => x.status !== "confirmed");
     if (d) await Admin.event(d.id, { kind: "note", note }, S.user.email); else { NT.d.sent[g.name] = { at, by: S.user.email, note }; ntSave(); } n++; }
   await reload(true); if (S.tab === "notice") viewNotice($("#view")); return n;
 }
@@ -904,15 +902,9 @@ function viewNotice(v) {
   const day = NT.day || today(), st = ntLoad(day), L = ntGroups(day), by = k => L.filter(g => g.st === k);
   const LB = { redo: ["다시 안내", "red"], hold: ["확인 필요", "yellow"], ready: ["보낼 준비", "green"], sent: ["보냄", "gray"], done: ["운행 완료", "gray"] };
   const evs = st.evs.filter(e => !e.done), loose = st.memos.filter(m => !m.places.length && !m.done), show = NT.flt ? by(NT.flt) : L, rdy = L.filter(g => ["ready", "redo"].includes(g.st));
-  const from = ntFrom();
   const lost = st.cars.filter(c => !c.places.some(p => L.some(g => g.name === p)));
   v.innerHTML = `<div class="card onb-top"><h2>출고통보 — 출고지 담당자에게 차량 안내</h2>
-    <p class="sub">카톡방 차량 글을 붙여넣으면 센터별 통보문이 나옵니다. 번호와 통보문을 복사해 문자에 붙여넣고, 보낸 뒤 [보냄 표시]를 누르세요. 붙여넣은 글은 이 기기에만 남습니다.</p>
-    <div class="row onb-send"><label class="row" style="gap:6px;font-weight:700">보내는 휴대폰 <input id="nt-ft" class="onb-in" list="nt-fl" inputmode="tel" autocomplete="off" placeholder="010-0000-0000" value="${esc(from.tel)}"></label>
-      <label class="row" style="gap:6px;font-weight:700">이름 <input id="nt-fn" class="onb-in" autocomplete="off" placeholder="담당자" value="${esc(from.name)}"></label><button class="btn sm" id="nt-fs" type="button">적용</button>
-      <datalist id="nt-fl">${from.list.map(x => `<option value="${esc(x.tel)}">${esc(x.name)}</option>`).join("")}</datalist></div>
-    <p class="hint${from.tel ? "" : " warn"}" role="status">${from.tel ? "통보문 끝에 이 번호가 회신 번호로 들어갑니다." : "보내는 휴대폰 번호를 넣으면 통보문에 회신 번호로 들어갑니다."}</p>
-    <div class="row" style="margin-top:12px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label>
+    <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label>
       <label class="btn sm" style="display:inline-flex;align-items:center">카톡 대화 파일(.txt)<input type="file" id="nt-txt" accept=".txt" hidden></label>
       <label class="btn sm" style="display:inline-flex;align-items:center">출고요청서 엑셀(연락처)<input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm" hidden></label></div>
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
@@ -940,8 +932,6 @@ function viewNotice(v) {
     const key = c => c.plate + "|" + c.places.join(","); r.cars.forEach(c => { const o = st.cars.find(x => key(x) === key(c)); if (!o) { st.cars.push(c); n++; } else if (c.at > o.at && Object.keys(o.off).length) { o.off = {}; o.at = c.at; n++; } });
     r.evs.forEach(e => st.evs.some(x => x.k === e.k) || st.evs.push(e)); r.memos.forEach(m => st.memos.some(x => x.k === m.k) || st.memos.push(m)); ntSave();
     toast(r.cars.length || r.evs.length ? `차량 ${r.cars.length}대 읽음 · 새로 ${n}대` : `${dLabel(day)} 차량 글을 찾지 못했습니다`); NT.text = ""; re(); };
-  $("#nt-ft", v).onchange = e => { const x = from.list.find(y => y.tel === ntTel(e.target.value)); if (x) $("#nt-fn", v).value = x.name; };
-  $("#nt-fs", v).onclick = () => { const raw = $("#nt-ft", v).value.trim(), t = ntTels(raw)[0] || ""; if (raw && !t) { toast("휴대폰 번호를 확인해 주세요"); return $("#nt-ft", v).focus(); } ntFromSave($("#nt-fn", v).value.trim().slice(0, 20), t); toast(t ? `보내는 번호 ${t} — 통보문에 넣었습니다` : "보내는 번호를 비웠습니다"); re(); };
   $("#nt-text", v).oninput = e => { NT.text = e.target.value; };
   $("#nt-day", v).onchange = e => { if (e.target.value) { NT.text = ""; NT.flt = ""; ntLoad(e.target.value); const m = monthOf(e.target.value); if (m !== S.month) { S.month = m; reload(); } else re(); } };
   $("#nt-read", v).onclick = () => NT.text.trim() ? take(NT.text) : toast("붙여넣을 내용이 없습니다");
@@ -6228,7 +6218,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 189, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · 보내는 사람 번호 칸" },
+  { b: 190, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리" },
   { b: 186, who: ["admin"], t: "[출고통보] 새 메뉴 — 카톡 차량 글을 붙여넣으면 쿠팡 출고지별 안내 문구 · 취소/변경 안내 · 대량문자 엑셀" },
   { b: 185, who: ["admin", "center"], t: "물류비 줄 누르면 오른쪽에 상차지별 횟수 · PLT · 금액 점유율" },
   { b: 183, who: ["admin", "center", "vendor", "store"], t: "바뀐 점 목록을 짧게 정리" },
