@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "194";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "195";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -910,9 +910,9 @@ function viewNotice(v) {
   const evs = st.evs.filter(e => !e.done), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
   const lost = st.cars.filter(c => !c.places.some(p => L.some(g => g.name === p)));
   v.innerHTML = `<div class="card onb-top"><h2>출고통보 — 출고지 담당자에게 차량 안내</h2>
-    <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label>
-      <label class="btn sm" style="display:inline-flex;align-items:center">카톡 대화 파일(.txt)<input type="file" id="nt-txt" accept=".txt" hidden></label>
-      <label class="btn sm" style="display:inline-flex;align-items:center">출고요청서 엑셀(연락처)<input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm" hidden></label></div>
+    <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label></div>
+    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm"><b>출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
+      <label class="onb-drop"><input type="file" id="nt-txt" accept=".txt"><b>카톡 대화 파일(.txt)</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.cars.length ? `차량 ${st.cars.length}대 읽음` : "배차방 대화 내보내기"}</small></label></div>
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span>${st.cars.length || st.sheet.length ? `<button class="btn sm ghost" id="nt-clear" type="button">이 날 붙여넣은 내용 지우기</button>` : ""}</div>${lost.length ? `<p class="hint" style="margin:8px 0 0">목록에 없는 차량 ${lost.length}대: ${lost.map(c => esc(`${c.places.join(", ") || "센터 못 읽음"} ${c.plate}`)).join(" · ")}</p>` : ""}</div>
   ${evs.length ? `<div class="card onb-ev"><h2>취소 · 회차 글 ${evs.length}건 — 어느 차인지 골라 주세요</h2>${evs.map(e => `<div class="row onb-line" data-ev="${esc(e.k)}"><span class="muted num">${esc(e.at)}</span><b>${esc(e.text)}</b>
@@ -938,12 +938,16 @@ function viewNotice(v) {
   $("#nt-text", v).oninput = e => { NT.text = e.target.value; };
   $("#nt-day", v).onchange = e => { if (e.target.value) { NT.text = ""; NT.flt = ""; ntLoad(e.target.value); const m = monthOf(e.target.value); if (m !== S.month) { S.month = m; reload(); } else re(); } };
   $("#nt-read", v).onclick = () => NT.text.trim() ? take(NT.text) : toast("붙여넣을 내용이 없습니다");
-  $("#nt-txt", v).onchange = async e => { const f = e.target.files[0]; if (f) take(await f.text()); };
-  $("#nt-xls", v).onchange = async e => { const f = e.target.files[0]; if (!f) return;
-    try { const R = ntReadSheet(await fileToText(f)), bk = ntBook(); let n = 0;
+  const takeXls = async f => { try { const R = ntReadSheet(await fileToText(f)), bk = ntBook(); let n = 0;
       R.slice().sort((a, b) => a.run_date.localeCompare(b.run_date)).forEach(r => { const t = ntTels(r.pickup_contact), b = ntBase(r.from_place); if (t.length && (!bk[b] || bk[b].day <= r.run_date)) { bk[b] = { tels: t, addr: r.pickup_addr || bk[b]?.addr || "", day: r.run_date }; n++; } });
       localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); st.sheet = R.filter(r => r.run_date === day).map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category }));
       ntSave(); toast(`연락처 ${Object.keys(bk).length}곳 · ${dLabel(day)} 출고 ${st.sheet.length}줄 읽음`); re(); } catch (err) { toast("엑셀을 읽지 못했습니다: " + err.message); } };
+  const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)); if (!F.length) return;
+    if (!xl.length && !tx.length) return toast("엑셀(.xlsx) 또는 카톡 대화 파일(.txt)만 넣을 수 있습니다");
+    for (const f of xl) await takeXls(f); for (const f of tx) { try { take(await f.text()); } catch (e) { toast("파일을 읽지 못했습니다: " + e.message); } } };
+  $$(".onb-drop", v).forEach(z => { $("input", z).onchange = e => takeFiles(e.target.files);
+    z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("on"); };
+    z.ondrop = e => { e.preventDefault(); z.classList.remove("on"); takeFiles(e.dataTransfer.files); }; });
   const cl = $("#nt-clear", v); if (cl) cl.onclick = () => { if (!confirm(`${dLabel(day)}에 붙여넣은 차량 · 요청서 내용을 이 기기에서 지울까요?`)) return; const s = st.sent; NT.d = { ...ntEmpty(), sent: s }; ntSave(); re(); };
   $$("[data-flt]", v).forEach(b => b.onclick = () => { NT.flt = b.dataset.flt; re(); });
   $$("[data-ev]", v).forEach(r => { const e = st.evs.find(x => x.k === r.dataset.ev); $("[data-evno]", r).onclick = () => { e.done = true; ntSave(); re(); };
@@ -6220,7 +6224,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 194, who: ["admin"], t: "[출고통보] 보냄 표시 취소" },
+  { b: 195, who: ["admin"], t: "[출고통보] 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
   { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
   { b: 191, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · WPPS CODE · 진천센터 주소 넣음" },
   { b: 186, who: ["admin"], t: "[출고통보] 새 메뉴 — 카톡 차량 글을 붙여넣으면 쿠팡 출고지별 안내 문구 · 취소/변경 안내 · 대량문자 엑셀" },
