@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "198";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "199";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -800,6 +800,7 @@ function ntLoad(day) {
 }
 const ntSave = () => { try { localStorage.setItem(NT_KEY + NT.day, JSON.stringify(NT.d)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); } };
 const ntBook = () => { try { return JSON.parse(localStorage.getItem(NT_KEY + "book") || "{}"); } catch (_) { return {}; } };
+// 콜드체인(신선) 건은 대장에서 안 가져옴(coldOf) — 낙찰 요청서로 올린 건은 그대로 나옴
 // 우리 매장 · 센터 · 창고 출발은 쿠팡 출고지가 아님(대장에 유형이 '쿠팡'으로 들어가 있어도 통보 목록에서 뺌)
 const ntOurs = n => /(점|센터|센타|창고)$/.test(n) && !/\d/.test(n);
 const ntIsHub = n => /HUB|허브/i.test(n || "");
@@ -833,7 +834,7 @@ function ntGroups(day) {
   const put = (g, d) => { if (d.plt_qty == null) g.noq = true; else g[ntIsHub(d.from_place) ? "hub" : "fc"] += +d.plt_qty || 0;
     ntTels(d.pickup_contact).forEach(t => g.tels.includes(t) || g.tels.push(t)); g.addr ||= d.pickup_addr || "";
     [["codes", d.ref_code], ["cats", d.category], ["grps", d.group_no], ["slots", d.time_slot], ["dests", d.to_place]].forEach(([k, v]) => { if (v && !g[k].includes(v)) g[k].push(v); }); };
-  all.filter(d => d.run_date === day && !st.hide.includes(d.id) && !ntOurs(ntBase(d.from_place))).forEach(d => { const g = get(d.from_place); g.rows.push(d); if (d.status !== "canceled") { g.live = true; put(g, d); } });
+  all.filter(d => d.run_date === day && !st.hide.includes(d.id) && !coldOf(d) && !ntOurs(ntBase(d.from_place))).forEach(d => { const g = get(d.from_place); g.rows.push(d); if (d.status !== "canceled") { g.live = true; put(g, d); } });
   const inDb = new Set(G.keys());
   st.sheet.forEach(d => { const b = ntBase(d.from_place); if (inDb.has(b)) return; const g = get(d.from_place); g.live = g.sheet = true; put(g, d); });
   for (const g of G.values()) {
@@ -6248,7 +6249,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 198, who: ["admin"], t: "[출고통보] 센터별 [빼기] · 전체 삭제하면 목록까지 비움 · 통보문 칸 높이를 옆 칸과 같이 맞춤 · 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
+  { b: 199, who: ["admin"], t: "[출고통보] 콜드체인(신선) 출고 건은 안 나오게 · 센터별 [빼기] · 전체 삭제하면 목록까지 비움 · 통보문 칸 높이를 옆 칸과 같이 맞춤 · 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
   { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
   { b: 191, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · WPPS CODE · 진천센터 주소 넣음" },
   { b: 186, who: ["admin"], t: "[출고통보] 새 메뉴 — 카톡 차량 글을 붙여넣으면 쿠팡 출고지별 안내 문구 · 취소/변경 안내 · 대량문자 엑셀" },
