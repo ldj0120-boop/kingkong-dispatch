@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "192";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "193";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -906,11 +906,10 @@ function viewNotice(v) {
       <label class="btn sm" style="display:inline-flex;align-items:center">카톡 대화 파일(.txt)<input type="file" id="nt-txt" accept=".txt" hidden></label>
       <label class="btn sm" style="display:inline-flex;align-items:center">출고요청서 엑셀(연락처)<input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm" hidden></label></div>
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
-    <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span>${st.cars.length || st.sheet.length ? `<button class="btn sm ghost" id="nt-clear" type="button">이 날 붙여넣은 내용 지우기</button>` : ""}</div></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span>${st.cars.length || st.sheet.length ? `<button class="btn sm ghost" id="nt-clear" type="button">이 날 붙여넣은 내용 지우기</button>` : ""}</div>${lost.length ? `<p class="hint" style="margin:8px 0 0">목록에 없는 차량 ${lost.length}대: ${lost.map(c => esc(`${c.places.join(", ") || "센터 못 읽음"} ${c.plate}`)).join(" · ")}</p>` : ""}</div>
   ${evs.length ? `<div class="card onb-ev"><h2>취소 · 회차 글 ${evs.length}건 — 어느 차인지 골라 주세요</h2>${evs.map(e => `<div class="row onb-line" data-ev="${esc(e.k)}"><span class="muted num">${esc(e.at)}</span><b>${esc(e.text)}</b>
       <select aria-label="차량"><option value="">차량 고르기</option>${st.cars.map((c, i) => [c, i]).filter(([c]) => c.places.some(p => !c.off[p])).reverse().map(([c, i]) => `<option value="${i}">${esc(c.at)} ${esc(c.plate)} · ${esc(c.places.join(", "))}</option>`).join("")}</select>
       <button class="btn sm" data-evok type="button">이 차 ${e.kind === "return" ? "회차" : "취소"}</button><button class="btn sm ghost" data-evno type="button">넘기기</button></div>`).join("")}</div>` : ""}
-  ${lost.length ? `<div class="card onb-ev"><h2>이 날 쿠팡 출고에 없는 차량 ${lost.length}대</h2>${lost.map(c => `<div class="onb-line">${esc(c.plate)} · ${esc(c.places.join(", ") || "센터 이름 못 읽음")}</div>`).join("")}</div>` : ""}
   <div class="row onb-bar"><div class="row" style="gap:6px">${[["", "전체", L.length], ...Object.keys(LB).map(k => [k, LB[k][0], by(k).length])].filter(x => !x[0] || x[2]).map(([k, l, n]) => `<button class="btn sm${NT.flt === k ? " primary" : ""}" data-flt="${k}" type="button" aria-pressed="${NT.flt === k}">${l} ${n}</button>`).join("")}</div><span style="flex:1"></span>
     <button class="btn sm" id="nt-xl" type="button" ${rdy.length ? "" : "disabled"}>대량문자 엑셀 ${rdy.length}곳</button><button class="btn sm" id="nt-all" type="button" ${rdy.length ? "" : "disabled"}>${rdy.length}곳 보냄 표시</button></div>
   <div class="onb-grid">${show.map(g => { const i = L.indexOf(g); return `<section class="card onb st-${g.st}${g.fresh ? " fresh" : ""}" data-g="${i}">
@@ -6212,7 +6211,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 192, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
+  { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
   { b: 191, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · WPPS CODE · 진천센터 주소 넣음" },
   { b: 186, who: ["admin"], t: "[출고통보] 새 메뉴 — 카톡 차량 글을 붙여넣으면 쿠팡 출고지별 안내 문구 · 취소/변경 안내 · 대량문자 엑셀" },
   { b: 185, who: ["admin", "center"], t: "물류비 줄 누르면 오른쪽에 상차지별 횟수 · PLT · 금액 점유율" },
