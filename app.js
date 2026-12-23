@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "200";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "201";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -727,7 +727,7 @@ async function adminBoot() {
   S.user = await Admin.session();
   if (!S.user) return adminLogin();
   if (S.user.notStaff) { app.innerHTML = `<div class="pin"><div class="card"><h2>등록되지 않은 계정</h2><p class="sub">${esc(S.user.email)} 은(는) 본사 관리자 명단(staff)에 없습니다.<br>관리자에게 등록을 요청해 주세요.</p><button class="btn" id="lo">로그아웃</button></div></div>`; $("#lo").onclick = () => Admin.logout(); return; }
-  try { const h = location.hash.slice(1); if (["dash", "cost", "new", "notice", "ledger", "settle", "audit", "direct", "fb", "access", "setup"].includes(h)) S.tab = h; } catch (_) {}
+  try { const h = location.hash.slice(1); if (["dash", "cost", "new", "notice", "traders", "ledger", "settle", "audit", "direct", "fb", "access", "setup"].includes(h)) S.tab = h; } catch (_) {}
   if (EMBED) { S.tab = EMBED_LINKS ? "links" : "ledger"; document.body.classList.add("embed"); }
   await reload(); whatsNew("admin");
   Admin.backupToday().then(r => { if (r && r.new) toast(`오늘 대장 백업을 만들었습니다(${r.row_count}건) — 설정 › 일별 백업`); }).catch(() => {});
@@ -776,7 +776,7 @@ async function reload(quiet) {
   if (quiet && sig === S.sig) return; const changed = S.sig && sig !== S.sig; S.sig = sig;
   S.rows = S.rowsAll.filter(d => monthOf(d.run_date) === S.month);
   try { S.costN = costAnomalies(S.rows.filter(counted), S.rowsAll).length; } catch (_) { S.costN = 0; }
-  if (quiet && S.tab === "notice") return;   // b200: 출고통보는 대장과 상관없음
+  if (quiet && ["notice", "traders"].includes(S.tab)) return;   // b200: 출고통보는 대장과 상관없음
   const y0 = scrollY; render(); if (quiet) scrollTo(0, y0);
   if (!EMBED) costAlertCheck(!S.costChecked); S.costChecked = true;
   if (!EMBED && S.user) { fbAdminCount(); opsCount(); }
@@ -982,10 +982,145 @@ function viewNotice(v) {
     on("[data-on]", b => { delete st.cars[+b.dataset.on].off[g.name]; ntSave(); re(); }); });
 }
 
+// =====================================================================
+//  b201: 트레이더스 — 카톡 요청 글 → 지출결의서(엑셀) + 배차요청서(엑셀 · 카톡 글)
+//  · 계좌 · 담당자 · 주소 · 도착지(요일별)는 '트레이더스_기준정보.xlsx'에서만 — 이 PC 브라우저에만 저장, 저장소(공개)에는 넣지 않음
+//  · 금액 · PLT를 짐작해서 채우지 않음: 못 읽으면 빈칸 + '확인 필요'
+// =====================================================================
+const TR_K = PRACTICE || !HAS_DB ? "kk_trd_demo_" : "kk_trd_", TR = { text: "" };
+const trGet = (k, d) => { try { return JSON.parse(localStorage.getItem(TR_K + k)) ?? d; } catch (_) { return d; } };
+const trPut = (k, v) => { try { localStorage.setItem(TR_K + k, JSON.stringify(v)); return true; } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); return false; } };
+const trCell = c => { let v = c?.value; if (v && typeof v === "object") v = v.result ?? v.text ?? (v.richText ? v.richText.map(x => x.text).join("") : ""); return String(v ?? "").trim(); };
+async function trReadMaster(f) {
+  const X = await loadExcel(), buf = await f.arrayBuffer(), wb = new X.Workbook(); await wb.xlsx.load(buf);
+  const a = wb.getWorksheet("거래처"), b = wb.getWorksheet("킹콩매장"); if (!a || !b || !wb.getWorksheet("지출결의서")) throw new Error("'거래처 · 킹콩매장 · 지출결의서' 시트가 있는 기준정보 파일이 아닙니다");
+  const H = {}; a.getRow(1).eachCell((c, i) => { H[trCell(c)] = i; }); const need = ["점포코드", "점포명", "거래", "계좌번호", "연락처", "상차지 주소", "수요일 도착지"]; const miss = need.filter(k => !H[k]); if (miss.length) throw new Error("거래처 시트에 없는 칸: " + miss.join(", "));
+  const S1 = []; a.eachRow((r, i) => { const g = k => H[k] ? trCell(r.getCell(H[k])) : ""; if (i === 1 || !g("점포명")) return;
+    S1.push({ code: g("점포코드"), name: g("점포명"), on: g("거래") !== "거래중지", acct: g("계좌번호"), bank: g("은행"), holder: g("예금주"), mgr: g("담당자"), pos: g("직책"), tel: g("연락처"), tel2: g("부담당 연락처"), addr: g("상차지 주소"), to: { 3: g("수요일 도착지"), 4: g("목요일 도착지"), 5: g("금요일 도착지") } }); });
+  const K = []; b.eachRow((r, i) => { if (i > 1 && trCell(r.getCell(1))) K.push({ name: trCell(r.getCell(1)), addr: trCell(r.getCell(2)) }); });
+  const dup = S1.filter((x, i) => x.acct && S1.findIndex(y => y.acct === x.acct) !== i); if (dup.length) throw new Error("계좌번호가 겹칩니다: " + dup.map(x => x.name).join(", "));
+  let bin = ""; new Uint8Array(buf).forEach(x => { bin += String.fromCharCode(x); });
+  return { stores: S1, kk: K, file: btoa(bin), name: f.name, at: new Date().toISOString() };
+}
+// 점포 이름: 긴 이름 먼저(수원화서 > 수원) · 'TR스타필드하남' · '화서점' · '하남' 도 같은 곳
+const trNames = M => M.stores.flatMap(s => { const n = s.name.replace(/점$/, ""); return [[n, s], ...(n === "수원화서" ? [["화서", s]] : [])]; }).sort((a, b) => b[0].length - a[0].length);
+function trStores(line, M) { let t = String(line).replace(/\s+/g, " "); const out = [];
+  for (const [n, s] of trNames(M)) { const re = new RegExp(`(?:(?:TR|트레이더스|이마트|스타필드(?:시티)?)\\s*)*${n}(?:점|(?=\\s|$|[,:/)\\]]))`, "g"); let m; while ((m = re.exec(t))) { out.push({ s, i: m.index }); } t = t.replace(re, x => "\u0001".repeat(x.length)); }
+  return out.sort((a, b) => a.i - b.i).map(x => x.s); }
+const TR_NO = /(?<!\d)(20\d{6})(20\d{2})(\d{3})(?!\d)/;
+function trFields(t, base) {
+  const r = {}, no = t.match(TR_NO); if (no) r.no = no[0];
+  const x = t.replace(new RegExp(TR_NO, "g"), " ").replace(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/g, " ").replace(/\d{6}\s*-\s*\d{2}\s*-\s*\d{6}/g, " ").replace(/(?<!\d)\d{12,14}(?!\d)/g, " ");
+  const num = "(\\d{1,3}(?:,\\d{3})+|\\d{5,9})", A = [new RegExp(`(?:합계\\s*금액|입금\\s*액|송금\\s*액|총\\s*금액|총액|합계|금액)\\s*(?:은|는)?\\s*[:：=]?\\s*${num}`), new RegExp(`${num}\\s*원`), /(?<![\d,])(\d{1,3}(?:,\d{3})+)(?![\d,])/];
+  for (const re of A) { const m = x.match(re); if (m) { r.amt = +m[1].replace(/,/g, ""); break; } }
+  const p = x.match(/(\d{1,2})\s*(?:plt|pallet|파렛트|파레트|팔레트|팔렛트|팔렛|팔레|파렛|빠레트|빠렛트|빠렛|p(?![a-z]))/i) || x.match(/(?:plt|파렛트|파레트|팔레트|팔렛트|팔렛)\s*(?:수량|수)?\s*[:：=]?\s*(\d{1,2})(?!\d)/i); if (p) r.plt = +p[1];
+  const md = x.match(/(?<![\d\/])(\d{1,2})\s*(?:\/|월)\s*(\d{1,2})(?![\d\/])/), d = md && +md[1] >= 1 && +md[1] <= 12 && +md[2] >= 1 && +md[2] <= 31 ? (y => { const v = `${y}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`; return v < addDays(base, -180) ? `${y + 1}${v.slice(4)}` : v; })(+base.slice(0, 4)) : dateHint(x, base); if (d) r.day = d; else if (/금일|오늘|당일/.test(x)) r.day = base; else { const w = x.match(/(다음\s*주|차주)?\s*([월화수목금토일])요일/); if (w) { const bd = new Date(base + "T00:00:00").getDay(), g = ("일월화수목금토".indexOf(w[2]) - bd + 7) % 7; r.day = addDays(base, w[1] ? ((8 - bd) % 7 || 7) + (("일월화수목금토".indexOf(w[2]) + 6) % 7) : g); } }
+  const tm = x.match(/(오전|오후)?\s*(\d{1,2})\s*(?:시(?!\s*간)|:(\d{2}))\s*(\d{2}\s*분|반)?\s*(이후|이전|까지)?/); if (tm && +tm[2] <= 24) r.time = tm[0].replace(/\s+/g, " ").trim(); else { const h = x.match(/오전|오후/); if (h) r.time = h[0]; }
+  return r;
+}
+function trParse(text, M) {
+  const out = []; let prev = null;
+  splitKakao(text).forEach(m => { const base = m.date || today(), L = m.lines.map(l => l.trim()).filter(Boolean); if (!L.length) return;
+    const who = String(m.who || "").replace(/\s/g, ""), byWho = trStores(m.who || "", M)[0] || M.stores.find(s => s.mgr && who.includes(s.mgr.replace(/\s/g, "")));
+    // 점포 이름이 나오는 줄마다 끊음(한 글에 여러 점포)
+    const parts = []; let head = []; L.forEach(l => { const st = trStores(l, M), no = l.match(TR_NO), sc = no && M.stores.find(s => s.code === no[2]), s0 = st[0] || (sc && !(parts.length && parts[parts.length - 1].s === sc) ? sc : null);
+      if (s0 && !(parts.length && parts[parts.length - 1].s === s0 && !no)) parts.push({ s: s0, L: [l] }); else if (parts.length) parts[parts.length - 1].L.push(l); else head.push(l); });
+    if (!parts.length) { const f = trFields(L.join("\n"), base), s = byWho || (m.who && prev && prev.who === m.who ? prev.s : null); if (!(f.no || f.amt || f.plt || (f.day && s && out.some(x => x.s === s && !x.day)))) return; parts.push({ s, L }); head = []; }
+    const hf = head.length ? trFields(head.join("\n"), base) : {};
+    // 같은 점포가 이름 줄 · 번호 줄로 갈라졌으면 하나로
+    const P = []; parts.forEach(p => { const q = P[P.length - 1]; if (q && q.s === p.s && !(TR_NO.test(q.L.join()) && TR_NO.test(p.L.join()))) q.L.push(...p.L); else P.push(p); });
+    P.forEach(p => { const f = trFields(p.L.join("\n"), base); if (!(f.no || f.amt || f.plt || f.day)) return;
+      const e = { s: p.s, who: m.who, at: m.time || "", base, no: f.no || "", amt: f.amt || 0, plt: f.plt || 0, day: f.day || (P.length > 1 || head.length ? hf.day : "") || "", time: f.time || hf.time || "" };
+      // 금액 · PLT를 글 두 개로 나눠 보낸 경우: 같은 날 같은 점포의 빈칸만 채움
+      const o = out.find(x => x.s && x.s === e.s && x.base === e.base && !(x.no && e.no && x.no !== e.no) && ["amt", "plt"].every(k => !x[k] || !e[k] || x[k] === e[k])); if (o) ["no", "amt", "plt", "day", "time"].forEach(k => { o[k] ||= e[k]; }); else out.push(e); prev = e; }); });
+  return out;
+}
+const trDow = d => d ? new Date(d + "T00:00:00").getDay() : -1;
+const trDest = (s, day) => s ? s.to[trDow(day)] || "" : "";
+const trKey = r => r.no || "";
+function trCheck(r, M, all) {   // pay = 지출결의서 막는 이유 · go = 배차요청서 막는 이유 · warn = 알림만
+  const s = M.stores.find(x => x.name === r.store), pay = [], go = [], warn = [], done = trGet("done", {});
+  if (!s) { pay.push("점포를 골라 주세요"); go.push("점포를 골라 주세요"); return { s, pay, go, warn }; }
+  if (!s.acct) pay.push(s.on ? "계좌번호 없음" : "거래중지 점포 — 새 계좌 없음"); if (!r.amt) pay.push("금액 없음");
+  if (!r.plt) go.push("PLT 없음"); if (!r.day) go.push("출고일 없음"); if (!r.to) go.push("도착지 없음"); if (r.to && !M.kk.some(k => k.name === r.to)) go.push("도착지 주소 없음");
+  const n = r.no.match(TR_NO); if (r.no && !n) pay.push("확정번호 형식이 다름"); else if (n && s.code && n[2] !== s.code) pay.push(`확정번호가 다른 점포(${(M.stores.find(x => x.code === n[2]) || {}).name || n[2]})`); if (!r.no) warn.push("확정번호 없음");
+  if (r.no && all.filter(x => x.no === r.no).length > 1) pay.push("같은 확정번호가 두 줄"); else if (!r.no && r.amt && all.filter(x => x.store === r.store && x.amt === r.amt).length > 1) pay.push("같은 점포 · 같은 금액이 두 줄");
+  const dn = done[r.no]; let redo = false; if (r.no && dn && dn.id !== r.id) { pay.push(`${dLabel(dn.day)} 지출결의서에 이미 넣은 번호`); redo = true; } else if (r.paid) warn.push(`${dLabel(r.paid)} 지출결의서 만듦`);
+  if (r.day && r.day < today()) warn.push("지난 출고일"); if (r.day && ![3, 4, 5].includes(trDow(r.day)) && !r.to) warn.push("분배표에 없는 요일(수 · 목 · 금만 있음)");
+  return { s, pay, go, warn, redo };
+}
+function trSave(buf, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+async function trPayXlsx(R, M, day) {
+  if (R.length > 23) throw new Error("지출결의서 한 장에 23줄까지 들어갑니다. 나눠서 골라 주세요");
+  const X = await loadExcel(), wb = new X.Workbook(); await wb.xlsx.load(Uint8Array.from(atob(M.file), c => c.charCodeAt(0)).buffer);
+  ["거래처", "킹콩매장", "사용법"].forEach(n => { const w = wb.getWorksheet(n); if (w) wb.removeWorksheet(w.id); }); const ws = wb.getWorksheet("지출결의서"), d = new Date(day + "T00:00:00Z");
+  ws.getCell("C9").value = d; ws.getCell("D39").value = d;
+  for (let i = 15; i <= 37; i++) { const r = R[i - 15]; ws.getRow(i).hidden = !r && i > 20; ws.getCell("A" + i).value = r ? r.store : null; ws.getCell("D" + i).value = r ? M.stores.find(s => s.name === r.store).acct : null; ws.getCell("I" + i).value = r ? r.amt : null; }
+  ws.getCell("I38").value = { formula: "SUM(I15:K37)", result: R.reduce((a, r) => a + r.amt, 0) };
+  const s0 = M.stores.find(s => s.name === R[0].store); ws.getCell("D42").value = s0.holder; ws.getCell("J42").value = s0.bank;
+  wb.views = [{ activeTab: 0 }]; return wb.xlsx.writeBuffer();
+}
+const TR_H = ["NO", "출고일", "시간", "상차지", "확정번호", "PLT", "도착지", "상차지 주소", "상차지 담당자", "상차지 연락처", "도착지 주소", "비고"];
+const trSort = R => R.slice().sort((a, b) => a.day.localeCompare(b.day) || a.to.localeCompare(b.to) || a.store.localeCompare(b.store));
+async function trGoXlsx(R, M) {
+  const X = await loadExcel(), wb = new X.Workbook(), ws = wb.addWorksheet("배차요청서", { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 }, views: [{ state: "frozen", ySplit: 3 }] });
+  const days = [...new Set(R.map(r => r.day))].sort(), box = { style: "thin", color: { argb: "FF999999" } }, bd = { top: box, left: box, bottom: box, right: box }, F = { name: "맑은 고딕", size: 10 };
+  ws.mergeCells("A1:L1"); const t = ws.getCell("A1"); t.value = `트레이더스 배차요청서 · ${days.map(dLabel).join(", ")} 출고 · ${R.length}건 · ${R.reduce((a, r) => a + r.plt, 0)}PLT`; t.font = { ...F, size: 15, bold: true }; ws.getRow(1).height = 30;
+  ws.getCell("A2").value = "요청: 킹콩백화점 → 더한물류"; ws.getCell("A2").font = F;
+  ws.getRow(3).values = TR_H; ws.getRow(3).height = 24; ws.getRow(3).eachCell(c => { c.font = { ...F, bold: true }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } }; c.border = bd; c.alignment = { horizontal: "center", vertical: "middle" }; });
+  trSort(R).forEach((r, i) => { const s = M.stores.find(x => x.name === r.store), k = M.kk.find(x => x.name === r.to), w = ws.addRow([i + 1, dLabel(r.day), r.time || "", "트레이더스 " + r.store, r.no, r.plt, r.to, s.addr, [s.mgr, s.pos].filter(Boolean).join(" "), [s.tel, s.tel2].filter(Boolean).join(" / "), k.addr, r.memo || ""]); w.height = 32;
+    for (let c = 1; c <= 12; c++) { const x = w.getCell(c); x.font = F; x.border = bd; x.alignment = { vertical: "middle", wrapText: true, horizontal: [8, 11, 12].includes(c) ? "left" : "center" }; } });
+  const e = ws.addRow(["", "", "", "", "합계", { formula: `SUM(F4:F${3 + R.length})`, result: R.reduce((a, r) => a + r.plt, 0) }]); e.eachCell(c => { c.font = { ...F, bold: true }; c.alignment = { horizontal: "center" }; });
+  [5, 12, 12, 20, 19, 7, 16, 38, 14, 18, 38, 16].forEach((w, i) => { ws.getColumn(i + 1).width = w; }); return wb.xlsx.writeBuffer();
+}
+const trGoText = (R, M) => [...new Set(R.map(r => r.day))].sort().map(d => { const L = trSort(R.filter(r => r.day === d)); return `[트레이더스 배차 요청] ${dLabel(d)} · ${L.length}건 ${L.reduce((a, r) => a + r.plt, 0)}plt\n\n` + L.map(r => { const s = M.stores.find(x => x.name === r.store), k = M.kk.find(x => x.name === r.to);
+  return `트레이더스${r.store} -> ${r.to} ${r.plt}plt${r.time ? " " + r.time : ""}\n상차지: ${s.addr} / ${[s.mgr, s.tel].filter(Boolean).join(" ")}\n하차지: ${k.addr}${r.no ? "\n확정번호 " + r.no : ""}${r.memo ? "\n" + r.memo : ""}`; }).join("\n\n"); }).join("\n\n");
+function viewTraders(v) {
+  const M = trGet("master", null), R = trGet("rows", []), keep = () => trPut("rows", R), re = () => { const y = scrollY; viewTraders(v); scrollTo(0, y); };
+  const drop = (id, b, s, sm, acc) => `<label class="onb-drop"><input type="file" id="${id}" accept="${acc}"><b>${b}</b><span>${s}</span><small>${sm}</small></label>`;
+  const C = M ? R.map(r => trCheck(r, M, R)) : [], sel = i => !R[i].off, pay = R.filter((r, i) => sel(i) && C[i] && !C[i].pay.length), go = R.filter((r, i) => sel(i) && C[i] && !C[i].go.length), sum = pay.reduce((a, r) => a + r.amt, 0), nSel = R.filter(r => !r.off).length;
+  v.innerHTML = `<div class="card"><h2>트레이더스 — 지출결의서 · 배차요청서</h2>
+    ${M ? `<div class="row" style="margin:8px 0 12px"><span class="muted">기준정보 ${esc(M.name)} · 거래처 ${M.stores.filter(s => s.on).length}곳 · ${fmtSec(M.at).slice(0, 10)} 올림</span><label class="btn sm" style="display:inline-flex;align-items:center">기준정보 바꾸기<input type="file" id="tr-m" accept=".xlsx" hidden></label></div>
+      <div class="field"><label for="tr-text">카톡 요청 글 붙여넣기</label><textarea id="tr-text" rows="5" placeholder="트레이더스 하남점&#10;확정번호 202612232011001&#10;금액 1,982,770원 / 3PLT / 12/24 출고">${esc(TR.text)}</textarea></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="tr-read" type="button">읽기</button><button class="btn sm" id="tr-add" type="button">한 줄 추가</button><span style="flex:1"></span><button class="btn sm danger" id="tr-clear" type="button" ${R.length ? "" : "disabled"}>전체 삭제</button></div>`
+    : `<div class="onb-drops">${drop("tr-m", "트레이더스_기준정보.xlsx", "여기로 끌어다 놓거나 눌러서 고르기", "계좌 · 담당자 · 주소 · 도착지 · 지출결의서 양식 — 이 PC에만 저장", ".xlsx")}</div>`}</div>
+  ${M && R.length ? `<div class="tbl-wrap trd" style="max-height:none;margin-top:12px"><table class="tbl"><thead><tr><th></th><th>확인</th><th>점포 · 계좌</th><th>확정번호</th><th>금액(원)</th><th>PLT</th><th>출고일</th><th>시간</th><th>도착지</th><th>비고</th><th></th></tr></thead><tbody>${R.map((r, i) => { const c = C[i], bad = [...new Set([...c.pay, ...c.go])];
+      return `<tr data-r="${i}"><td><input type="checkbox" class="ck" data-f="off" ${r.off ? "" : "checked"} aria-label="넣기"></td><td class="tr-ck">${bad.length ? `<span class="conf c-yellow">확인 필요</span><div>${bad.map(esc).join("<br>")}</div>` : `<span class="conf c-green">준비됨</span>`}${c.redo ? `<button class="btn sm" data-redo type="button">다시 만들기 허용</button>` : ""}${c.warn.map(w => `<div class="kmeta">${esc(w)}</div>`).join("")}</td><td><select data-f="store" aria-label="점포"><option value="">고르기</option>${M.stores.map(s => `<option ${s.name === r.store ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><div class="kmeta num">${esc(c.s?.acct || "계좌 없음")}</div></td>
+        <td><input data-f="no" value="${esc(r.no)}" style="width:150px" inputmode="numeric" aria-label="확정번호"></td><td><input data-f="amt" value="${r.amt ? won(r.amt) : ""}" style="width:110px;text-align:right" inputmode="numeric" aria-label="금액"></td><td><input data-f="plt" value="${r.plt || ""}" style="width:52px;text-align:right" inputmode="numeric" aria-label="PLT"></td>
+        <td><input type="date" data-f="day" value="${esc(r.day)}" aria-label="출고일">${r.day ? `<div class="kmeta">${dLabel(r.day)}</div>` : ""}</td><td><input data-f="time" value="${esc(r.time)}" style="width:70px" aria-label="시간"></td>
+        <td><select data-f="to" aria-label="도착지"><option value="">고르기</option>${M.kk.map(k => `<option ${k.name === r.to ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select>${r.to ? `<div class="kmeta">${r.toBy ? "직접 고름" : "분배표"}</div>` : ""}</td><td><input data-f="memo" value="${esc(r.memo)}" style="width:110px" aria-label="비고"></td>
+        <td><button class="btn sm ghost" data-del type="button" aria-label="이 줄 지우기">✕</button></td></tr>`; }).join("")}</tbody></table></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:12px"><div class="card"><h2>지출결의서</h2><p class="sub">${pay.length}건 · 합계 <b class="num">${won(sum)}원</b>${nSel > pay.length ? ` · <span style="color:var(--bad);font-weight:700">빠지는 줄 ${nSel - pay.length}건</span>` : ""}</p>
+      <div class="row"><label class="row" style="gap:6px;font-weight:700">작성일 <input type="date" id="tr-pd" class="onb-in" value="${TR.pd || today()}"></label><button class="btn primary" id="tr-pay" type="button" ${pay.length ? "" : "disabled"}>엑셀 받기</button></div></div>
+    <div class="card"><h2>배차요청서</h2><p class="sub">${go.length}건 · <b class="num">${go.reduce((a, r) => a + r.plt, 0)}PLT</b>${nSel > go.length ? ` · <span style="color:var(--bad);font-weight:700">빠지는 줄 ${nSel - go.length}건</span>` : ""}</p>
+      <div class="row"><button class="btn primary" id="tr-go" type="button" ${go.length ? "" : "disabled"}>엑셀 받기</button><button class="btn" id="tr-cp" type="button" ${go.length ? "" : "disabled"}>카톡 글 복사</button></div></div></div>` : ""}`;
+  const mf = async f => { if (!f) return; try { const m = await trReadMaster(f); if (!trPut("master", m)) return; toast(`거래처 ${m.stores.filter(s => s.on).length}곳 · 킹콩 매장 ${m.kk.length}곳 읽음`); re(); } catch (e) { toast("기준정보를 읽지 못했습니다: " + e.message); } };
+  const mi = $("#tr-m", v); if (mi) mi.onchange = e => mf(e.target.files[0]);
+  $$(".onb-drop", v).forEach(z => { z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = () => z.classList.remove("on"); z.ondrop = e => { e.preventDefault(); z.classList.remove("on"); mf(e.dataTransfer.files[0]); }; });
+  if (!M) return;
+  const add = e => { const day = e.day || ""; R.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), store: e.s?.name || "", no: e.no || "", amt: e.amt || 0, plt: e.plt || 0, day, time: e.time || "", to: trDest(e.s, day), toBy: false, memo: "", off: false, paid: "" }); };
+  $("#tr-text", v).oninput = e => { TR.text = e.target.value; };
+  $("#tr-read", v).onclick = () => { if (!TR.text.trim()) return toast("붙여넣을 내용이 없습니다"); const L = trParse(TR.text, M); let n = 0, d = 0; if (!L.length) return toast("점포 · 금액 · PLT를 찾지 못했습니다. [한 줄 추가]로 넣어 주세요");
+    L.forEach(e => { const o = R.find(r => e.no ? r.no === e.no : e.s && r.store === e.s.name && r.day === e.day && r.amt === e.amt && r.plt === e.plt); if (o) d++; else { add(e); n++; } }); TR.text = ""; keep(); toast(`${n}건 읽음${d ? ` · 이미 있는 ${d}건은 뺌` : ""}`); re(); };
+  $("#tr-add", v).onclick = () => { add({}); keep(); re(); };
+  $("#tr-clear", v).onclick = () => { if (!confirm("표를 모두 지울까요?")) return; const old = JSON.stringify(R); trPut("rows", []); re(); actionToast("모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); if (S.tab === "traders") viewTraders($("#view")); }); };
+  $$("[data-r]", v).forEach(tr => { const r = R[+tr.dataset.r]; const rd = $("[data-redo]", tr); if (rd) rd.onclick = () => { if (!confirm(`확정번호 ${r.no}은(는) 이미 지출결의서에 넣었습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); delete dn[r.no]; trPut("done", dn); re(); };
+    $("[data-del]", tr).onclick = () => { R.splice(+tr.dataset.r, 1); keep(); re(); };
+    $$("[data-f]", tr).forEach(i => i.onchange = () => { const k = i.dataset.f, val = i.value.trim(), s = () => M.stores.find(x => x.name === r.store);
+      if (k === "off") r.off = !i.checked; else if (k === "amt" || k === "plt") r[k] = +val.replace(/[^\d]/g, "") || 0; else r[k] = k === "no" ? val.replace(/\s/g, "") : val;
+      if (k === "to") r.toBy = !!val; if ((k === "store" || k === "day") && !r.toBy) r.to = trDest(s(), r.day); if (["store", "amt", "no"].includes(k)) r.paid = ""; keep(); re(); }); });
+  const pd = $("#tr-pd", v); if (pd) pd.onchange = e => { TR.pd = e.target.value; };
+  const bp = $("#tr-pay", v); if (bp) bp.onclick = async () => { const again = pay.filter(r => r.paid); if (again.length && !confirm(`${again.map(r => r.store).join(", ")}은(는) 이미 지출결의서를 만들었습니다. 다시 만들까요?`)) return;
+    if (nSel > pay.length && !confirm(`확인이 필요한 ${nSel - pay.length}건은 지출결의서에서 빠집니다. 그대로 만들까요?`)) return; bp.disabled = true;
+    try { const day = $("#tr-pd", v).value || today(); trSave(await trPayXlsx(pay, M, day), `지출결의서_트레이더스_${day.replace(/-/g, "")}${pay.length === 1 ? "_" + pay[0].store : ""}.xlsx`); const dn = trGet("done", {}); pay.forEach(r => { r.paid = day; if (r.no) dn[r.no] = { day, id: r.id, store: r.store, amt: r.amt }; }); trPut("done", dn); keep(); re(); toast(`지출결의서 ${pay.length}건 · ${won(sum)}원`); } catch (e) { toast(e.message); bp.disabled = false; } };
+  const bg = $("#tr-go", v); if (bg) bg.onclick = async () => { if (nSel > go.length && !confirm(`확인이 필요한 ${nSel - go.length}건은 배차요청서에서 빠집니다. 그대로 만들까요?`)) return; try { trSave(await trGoXlsx(go, M), `배차요청서_트레이더스_${[...new Set(go.map(r => r.day))].sort()[0].replace(/-/g, "")}.xlsx`); } catch (e) { toast(e.message); } };
+  const bc = $("#tr-cp", v); if (bc) bc.onclick = async () => { const t = trGoText(go, M); try { await navigator.clipboard.writeText(t); toast("배차 요청 글을 복사했습니다 — 배차방에 붙여넣으세요"); } catch (_) { shareText(t); } };
+}
+
 const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["fb", "개선 요청"], ["access", "접속 현황"]];
 const fbBadge = () => S.fbN ? ` <span class="nav-badge" title="답변 기다리는 개선 요청">${S.fbN}</span>` : "";
 function render() {
-  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
+  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["traders", "트레이더스"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
   const setG = !EMBED && SET_TABS.some(([k]) => k === S.tab);   // b182: 수정 기록 · 개선 요청 · 접속 현황은 설정 안으로
   app.innerHTML = `
   <div class="top"><div class="top-in">
@@ -1007,7 +1142,7 @@ function render() {
   $("#man-btn").onclick = () => openManuals("admin");
   bindBell($("#a-bell"), "staff", "", "");
   const v = $("#view");
-  ({ dash: viewDash, cost: viewCost, new: viewNew, notice: viewNotice, ledger: viewLedger, settle: viewSettle, audit: viewAudit, direct: viewDirect, fb: viewFeedback, access: viewAccess, setup: viewSetup, links: viewLinks })[S.tab](v);
+  ({ dash: viewDash, cost: viewCost, new: viewNew, notice: viewNotice, traders: viewTraders, ledger: viewLedger, settle: viewSettle, audit: viewAudit, direct: viewDirect, fb: viewFeedback, access: viewAccess, setup: viewSetup, links: viewLinks })[S.tab](v);
   if (!EMBED) accStart();
 }
 
@@ -6239,6 +6374,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 201, who: ["admin"], t: "[트레이더스] 새 메뉴 — 카톡 요청 글로 지출결의서 · 배차요청서 만들기(계좌 · 도착지 자동)" },
   { b: 200, who: ["admin"], t: "[출고통보] 올린 출고요청서의 센터만 나옴(대장 · 구글시트 자료 안 씀) · 센터별 [빼기] · 전체 삭제하면 목록까지 비움 · 통보문 칸 높이를 옆 칸과 같이 맞춤 · 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
   { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
   { b: 191, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · WPPS CODE · 진천센터 주소 넣음" },
