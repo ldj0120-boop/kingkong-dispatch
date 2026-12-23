@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "196";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "197";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -903,6 +903,24 @@ function ntReadSheet(text) {   // 출고요청서만 읽음(아래쪽 '배차요
   let skip = false; const keep = String(text).split(/\r?\n/).filter(l => { if (/출고요청서/.test(l)) skip = false; else if (/배차요청서/.test(l)) skip = true; return !skip; });
   return parseSheetRequests(keep.join("\n"), S.refs.places).filter(r => r.type === "coupang" || /^(VF|TW)\d+/i.test(r.from_place) || ntIsHub(r.from_place));
 }
+// 통보문 칸 높이: 처음엔 글이 다 보이게, 같은 줄끼리 같은 높이. 한 칸을 끌어 늘리면 같은 줄도 같이(다시 그려도 유지)
+const ntRow = t => { const y = t.closest(".onb").offsetTop; return $$(".onb-grid .onb-msg").filter(x => x.offsetParent && Math.abs(x.closest(".onb").offsetTop - y) < 4); };
+const ntName = t => t.closest(".onb").dataset.nm;
+function ntFit() {
+  const T = $$(".onb-grid .onb-msg").filter(t => t.offsetParent); T.forEach(t => { t.style.height = "auto"; });
+  const need = new Map(T.map(t => [t, Math.max(t.scrollHeight + 4, (NT.h || {})[ntName(t)] || 0)])), done = new Set();
+  const rows = []; T.forEach(t => { if (done.has(t)) return; const R = ntRow(t); R.forEach(x => done.add(x)); rows.push(R); });
+  rows.forEach(R => { const h = Math.max(...R.map(x => need.get(x))); R.forEach(x => { x.style.height = h + "px"; }); });
+}
+function ntFitBind(v) {
+  ntFit(); $$(".onb details", v).forEach(d => d.addEventListener("toggle", ntFit));
+  $$(".onb-grid .onb-msg", v).forEach(t => t.addEventListener("pointerdown", () => {
+    const h0 = t.offsetHeight, R = ntRow(t).filter(x => x !== t), ob = new ResizeObserver(() => { if (t.offsetHeight !== h0) R.forEach(x => { x.style.height = t.offsetHeight + "px"; }); }); ob.observe(t);
+    const end = () => { ob.disconnect(); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); removeEventListener("mouseup", end);
+      if (t.offsetHeight !== h0) { NT.h ||= {}; [t, ...R].forEach(x => { x.style.height = t.offsetHeight + "px"; NT.h[ntName(x)] = t.offsetHeight; }); } };
+    addEventListener("pointerup", end); addEventListener("pointercancel", end); addEventListener("mouseup", end); }));
+  if (!NT.rs) { NT.rs = true; let w = innerWidth, tm; addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; clearTimeout(tm); tm = setTimeout(() => { if (S.tab === "notice") ntFit(); }, 150); }); }
+}
 function viewNotice(v) {
   const day = NT.day || today(), st = ntLoad(day), L = ntGroups(day), by = k => k === "new" ? L.filter(g => g.fresh) : L.filter(g => g.st === k);
   if (NT.flt === "new" && !by("new").length) NT.flt = "";
@@ -920,7 +938,7 @@ function viewNotice(v) {
       <button class="btn sm" data-evok type="button">이 차 ${e.kind === "return" ? "회차" : "취소"}</button><button class="btn sm ghost" data-evno type="button">넘기기</button></div>`).join("")}</div>` : ""}
   <div class="row onb-bar"><div class="row" style="gap:6px">${[["", "전체", L.length], ...Object.keys(LB).map(k => [k, LB[k][0], by(k).length])].filter(x => !x[0] || x[2]).map(([k, l, n]) => `<button class="btn sm${NT.flt === k ? " primary" : ""}" data-flt="${k}" type="button" aria-pressed="${NT.flt === k}">${l} ${n}</button>`).join("")}</div><span style="flex:1"></span>
     <button class="btn sm" id="nt-xl" type="button" ${rdy.length ? "" : "disabled"}>대량문자 엑셀 ${rdy.length}곳</button><button class="btn sm" id="nt-all" type="button" ${rdy.length ? "" : "disabled"}>${rdy.length}곳 보냄 표시</button></div>
-  <div class="onb-grid">${show.map(g => { const i = L.indexOf(g); return `<section class="card onb st-${g.st}${g.fresh ? " fresh" : ""}" data-g="${i}">
+  <div class="onb-grid">${show.map(g => { const i = L.indexOf(g); return `<section class="card onb st-${g.st}${g.fresh ? " fresh" : ""}" data-g="${i}" data-nm="${esc(g.name)}">
     <div class="row" style="justify-content:space-between"><h3>${esc(g.name)} <span class="muted num">${g.live ? g.fc + g.hub + " PLT" : "출고 취소"}</span></h3><span>${g.fresh ? `<span class="conf c-blue">신규</span> ` : ""}<span class="conf c-${LB[g.st][1]}">${LB[g.st][0]}</span></span></div>
     ${g.bad.length && g.st === "hold" ? `<p class="onb-bad">${g.bad.map(esc).join("<br>")}</p>` : ""}
     <div class="row" style="gap:6px"><input class="onb-in onb-tel" value="${esc(g.tels[0] || "")}" placeholder="담당자 번호" inputmode="tel" aria-label="${esc(g.name)} 담당자 번호">${g.rows.length ? `<button class="btn sm" data-tel type="button">번호 저장</button>` : ""}</div>
@@ -930,6 +948,7 @@ function viewNotice(v) {
     ${g.warn.map(w => `<div class="muted onb-s">${esc(w)}</div>`).join("")}${g.last ? `<div class="row muted onb-s" style="gap:4px"><span>마지막 표시 ${fmtSec(g.last.at).slice(5, 16)} · ${esc(whoLabel(g.last.by))}</span><button class="btn sm ghost" data-unsent type="button">보냄 표시 취소</button></div>` : ""}
     <details${g.st === "ready" || g.st === "redo" ? " open" : ""}><summary>통보문</summary><textarea class="onb-msg" rows="9" aria-label="${esc(g.name)} 통보문">${esc(ntText(g, day))}</textarea></details>
     <div class="row" style="gap:6px"><button class="btn sm" data-cn type="button" ${g.tels[0] ? "" : "disabled"}>번호 복사</button><button class="btn sm" data-cp type="button">통보문 복사</button>${["ready", "redo"].includes(g.st) ? `<button class="btn sm primary" data-sent type="button">보냄 표시</button>` : ""}</div></section>`; }).join("") || `<div class="card empty">${L.length ? "해당하는 센터가 없습니다" : "이 날 쿠팡 출고가 없습니다. '배차 요청'에서 등록하거나 출고요청서 엑셀을 올려 주세요"}</div>`}</div>`;
+  ntFitBind(v);
   const re = () => { const y = scrollY; viewNotice(v); scrollTo(0, y); };
   const take = t => { const r = ntParse(t, day), bt = Date.now(); let n = 0;
     const key = c => c.plate + "|" + c.places.join(","); r.cars.forEach(c => { const o = st.cars.find(x => key(x) === key(c)); if (!o) { c.b = bt; st.cars.push(c); n++; } else if (c.at > o.at && Object.keys(o.off).length) { o.off = {}; o.at = c.at; o.b = bt; n++; } });
@@ -6226,7 +6245,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
-  { b: 196, who: ["admin"], t: "[출고통보] 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
+  { b: 197, who: ["admin"], t: "[출고통보] 통보문 칸 높이를 옆 칸과 같이 맞춤 · 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
   { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
   { b: 191, who: ["admin"], t: "[출고통보] 복사 · 붙여넣기 방식으로 정리 · WPPS CODE · 진천센터 주소 넣음" },
   { b: 186, who: ["admin"], t: "[출고통보] 새 메뉴 — 카톡 차량 글을 붙여넣으면 쿠팡 출고지별 안내 문구 · 취소/변경 안내 · 대량문자 엑셀" },
