@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "201";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "202";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -996,7 +996,7 @@ async function trReadMaster(f) {
   const a = wb.getWorksheet("거래처"), b = wb.getWorksheet("킹콩매장"); if (!a || !b || !wb.getWorksheet("지출결의서")) throw new Error("'거래처 · 킹콩매장 · 지출결의서' 시트가 있는 기준정보 파일이 아닙니다");
   const H = {}; a.getRow(1).eachCell((c, i) => { H[trCell(c)] = i; }); const need = ["점포코드", "점포명", "거래", "계좌번호", "연락처", "상차지 주소", "수요일 도착지"]; const miss = need.filter(k => !H[k]); if (miss.length) throw new Error("거래처 시트에 없는 칸: " + miss.join(", "));
   const S1 = []; a.eachRow((r, i) => { const g = k => H[k] ? trCell(r.getCell(H[k])) : ""; if (i === 1 || !g("점포명")) return;
-    S1.push({ code: g("점포코드"), name: g("점포명"), on: g("거래") !== "거래중지", acct: g("계좌번호"), bank: g("은행"), holder: g("예금주"), mgr: g("담당자"), pos: g("직책"), tel: g("연락처"), tel2: g("부담당 연락처"), addr: g("상차지 주소"), to: { 3: g("수요일 도착지"), 4: g("목요일 도착지"), 5: g("금요일 도착지") } }); });
+    S1.push({ code: g("점포코드"), name: g("점포명"), on: g("거래") !== "거래중지", acct: g("계좌번호"), bank: g("은행"), holder: g("예금주"), mgr: g("담당자"), talk: g("카톡 이름").split(/[,\/\n]/).map(x => x.replace(/\s/g, "")).filter(Boolean), pos: g("직책"), tel: g("연락처"), tel2: g("부담당 연락처"), addr: g("상차지 주소"), to: { 3: g("수요일 도착지"), 4: g("목요일 도착지"), 5: g("금요일 도착지") } }); });
   const K = []; b.eachRow((r, i) => { if (i > 1 && trCell(r.getCell(1))) K.push({ name: trCell(r.getCell(1)), addr: trCell(r.getCell(2)) }); });
   const dup = S1.filter((x, i) => x.acct && S1.findIndex(y => y.acct === x.acct) !== i); if (dup.length) throw new Error("계좌번호가 겹칩니다: " + dup.map(x => x.name).join(", "));
   let bin = ""; new Uint8Array(buf).forEach(x => { bin += String.fromCharCode(x); });
@@ -1008,44 +1008,161 @@ function trStores(line, M) { let t = String(line).replace(/\s+/g, " "); const ou
   for (const [n, s] of trNames(M)) { const re = new RegExp(`(?:(?:TR|트레이더스|이마트|스타필드(?:시티)?)\\s*)*${n}(?:점|(?=\\s|$|[,:/)\\]]))`, "g"); let m; while ((m = re.exec(t))) { out.push({ s, i: m.index }); } t = t.replace(re, x => "\u0001".repeat(x.length)); }
   return out.sort((a, b) => a.i - b.i).map(x => x.s); }
 const TR_NO = /(?<!\d)(20\d{6})(20\d{2})(\d{3})(?!\d)/;
+// ---- 카톡 대화 읽기: 지점 16개 방의 실제 대화(2026-02~12)로 맞춘 규칙 ----
+// 한 건 = 요청(출고일 · PLT · 금액이 여러 글로 나뉘어 옴) → 정정 → 우리쪽 입금확인증(=끝). 끝난 건은 표에 넣지 않음
+const TR_OURS = /킹콩/, TR_AMT = "\\d{1,3}(?:[.,]\\s?\\d{3})+(?!\\d)|\\d{5,9}(?!\\d)", TR_ACCT = /\d{6}\s*-\s*\d{2}\s*-\s*\d{6}/g;
+const trNum = s => +String(s).replace(/[^\d]/g, "") || 0;
+const trClean = t => String(t).replace(new RegExp(TR_NO, "g"), " ").replace(/01[016789][-.\s]*\d{3,4}[-.\s]*\d{4}(?!\d)/g, " ").replace(TR_ACCT, " ").replace(/(?<!\d)\d{12,14}(?!\d)/g, " ");
+function trAmt(t) {   // → {amt, est, add, bad}
+  const L = trClean(t).split("\n").filter(l => !/판매가|가격은|단가/.test(l)), o = {}, x = L.filter(l => !/예상/.test(l)).join("\n"), N = `(${TR_AMT})`;
+  const e = L.filter(l => /예상/.test(l)).join(" ").match(new RegExp(N)); if (e) o.est = trNum(e[1]);
+  const all = [...x.matchAll(new RegExp(`(?<![\\d.,])${N}`, "g"))].map(m => ({ n: trNum(m[1]), i: m.index, sep: /[.,]/.test(m[1]) })).filter(a => a.n >= 1000);
+  const sm = x.match(new RegExp(`(?<![\\d.,])(?:${TR_AMT})\\s*원?(?:\\s*\\+\\s*(?:${TR_AMT})\\s*원?)+`)), sum = sm ? [...sm[0].matchAll(new RegExp(TR_AMT, "g"))].reduce((a, m) => a + trNum(m[0]), 0) : 0;
+  const lab = re => { const m = [...x.matchAll(new RegExp(`${re}[^\\d\\n]{0,14}\\n?\\s*${N}`, "g"))].pop(); return m ? trNum(m[1]) : 0; };
+  const tot = lab("(?:합계|총(?!\\s*\\d)|총액|최종|확정\\s*금액|변경된)");
+  const ad = x.match(new RegExp(`(?:추가|차이)[^\\d\\n]{0,8}${N}|${N}\\s*원?\\s*(?:을|를)?\\s*추가`)); if (ad) o.add = trNum(ad[1] || ad[2]);
+  if (sum) { const s2 = all.some(a => a.n === sum); o.amt = s2 ? sum : tot || (all.filter(a => a.i > sm.index + sm[0].length - 1).pop() || {}).n || sum; if (o.amt !== sum) o.bad = `더한 값 ${won(sum)}원과 합계가 다름`; return o; }
+  if (tot >= 1000) { o.amt = tot; return o; } if (o.add) return o;
+  const g = lab("금\\s*[액얙]"); if (g >= 1000) { o.amt = g; return o; }
+  const w = all.filter(a => new RegExp(`^(?:${TR_AMT})\\s*원`).test(x.slice(a.i))).pop() || all.filter(a => a.sep).pop(); if (w) o.amt = w.n; return o;
+}
+const TR_PW = "(?:plt|pallet|pit|파[렛랫레]트|파렉트|팔[레렛]트|팟레트|빠[렛레]트|파렛|파랫|팔렛|팔레|빠렛|빠(?![진르른짐지져])|p(?![a-z]))", TR_KN = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6 };
+function trPlt(t) {
+  const x = trClean(t).replace(/파렛트\s*1개가?\s*이동/g, " "); let m = [...x.matchAll(new RegExp(`(?<![\\d.,])(\\d{1,2})\\s*${TR_PW}`, "gi"))].pop(); if (m) return +m[1];
+  m = x.match(new RegExp(`${TR_PW}\\s*(?:수량|수)?\\s*(?:은|는)?\\s*[:：=.]?\\s*(\\d{1,2})(?![\\d.,]|\\s*(?:월|일|시|/))`, "i")); if (m) return +m[1];
+  m = x.match(/(다섯|여섯|한|두|세|네)\s*(?:파레트|파렛트|팔레트|빠레트|빠렛트|파렛)/); return m ? TR_KN[m[1]] : 0;
+}
+function trDay(t, base) {   // 날짜가 여럿이면: 출고 말이 붙은 날 > '월 일' > '며칠' > 요일 > 오늘/내일
+  const B = new Date(base + "T00:00:00"), bd = B.getDay(), y = +base.slice(0, 4), p2 = n => String(n).padStart(2, "0"), C = [];
+  const rel = w => /익일|명일|내일|낼/.test(w) ? 1 : /모레/.test(w) ? 2 : 0, ok = d => { const [a, b, c] = d.split("-").map(Number), q = new Date(a, b - 1, c); return q.getMonth() === b - 1; };
+  const ymd = (m, d) => { let v = `${y}-${p2(m)}-${p2(d)}`; if (v < addDays(base, -180)) v = `${y + 1}${v.slice(4)}`; return v; };
+  const dd = d => { let v = `${base.slice(0, 8)}${p2(d)}`; if (v < addDays(base, -7)) { const n = new Date(y, B.getMonth() + 1, 1); v = `${n.getFullYear()}-${p2(n.getMonth() + 1)}-${p2(d)}`; } return v; };
+  trClean(t).split("\n").forEach((l, li) => { if (/유통기한|소비기한|휴무|아닙니다|아니라|계좌|부터|이후|말씀이\s*없|으시면|안\s*되면/.test(l) && !/익일\s*\d{1,2}일/.test(l)) return;
+    let x = l; const put = (re, s, f) => { x = x.replace(re, (...a) => { const i = a[a.length - 2], v = f(...a); if (v && ok(v)) { const tail = l.slice(i, i + 34), pre = /포장|산출/.test(tail.slice(0, 16)); C.push({ v, s: s + (/출고|출하|배송|보내|결[제재]|계산|진행|배차|작업/.test(tail) ? 1 : 0) - (pre ? 30 : 0), li, i }); } return " ".repeat(a[0].length); }); };
+    put(/(익일|명일|내일|낼|금일|오늘)\s*\(?\s*(\d{1,2})\s*일/g, 60, (m, w, d) => { const v = addDays(base, rel(w)); return +v.slice(8) === +d ? v : dd(+d); });
+    put(/(?<![\d\/])(\d{1,2})\s*(?:\/|월)\s*(\d{1,2})(?![\d\/])\s*(?:일|~)?/g, 40, (m, a, d) => +a >= 1 && +a <= 12 && +d >= 1 && +d <= 31 ? ymd(+a, +d) : "");
+    put(/(?<![\d.,~])(\d{1,2})일(?!\s*전|\s*정도|\s*이상|\s*간)/g, 30, (m, d) => +d >= 1 && +d <= 31 ? dd(+d) : "");
+    put(/(다음\s*주|차주|금주|이번\s*주)?\s*([월화수목금토])\s*요일/g, 20, (m, w, k) => { const n = "일월화수목금토".indexOf(k); return /다음|차주/.test(w || "") ? addDays(base, ((8 - bd) % 7 || 7) + n - 1) : addDays(base, (n - bd + 7) % 7); });
+    put(/익일|명일|내일|낼(?![가-힣])|모레|금일|오늘/g, 10, m => addDays(base, rel(m))); });
+  C.sort((a, b) => b.s - a.s || a.li - b.li || a.i - b.i); return C.length && C[0].s > 0 ? C[0].v : "";
+}
+function trTime(t) {   // 차량 시간만: '11시까지 입금' · '1시 퇴근' · '10시 금액 공유'는 아님
+  const out = []; [trClean(t).replace(/\n/g, " ")].forEach(l => [...l.matchAll(/(오전|오후)?\s*(\d{1,2})\s*(?:시(?!간)|:(\d{2}))\s*(\d{2}\s*분|반)?(?:\s*~\s*(\d{1,2})\s*시\s*(반)?)?\s*(전후|이후|이전|까지|안에|안으로|전|경|쯤)?/g)].forEach(m => {
+    const a = l.slice(m.index + m[0].length, m.index + m[0].length + 14), b = l.slice(Math.max(0, m.index - 14), m.index), near = a.slice(0, 7); if (/보내\s*드|전달/.test(a)) return; if (+m[2] > 24 || /입금|퇴근|금액|공유|오픈|계산|결[제재]|마감|스캔|pos|매장|정도/i.test(near) && !/배차|차량|입차|상차/.test(near)) return;
+    if (!/배차|차량|입차|입점|상차|출고|출발|도착|보내|부탁|차\s/.test(a) && !/배차|차량|차는?\s*$|입차|상차|섭외/.test(b)) return;
+    const h = (n, ap) => +n >= 1 && +n <= 6 && ap !== "오전" ? +n + 12 : ap === "오후" && +n < 12 ? +n + 12 : +n; out.push(`${h(m[2], m[1])}시${m[3] && m[3] !== "00" ? " " + m[3] + "분" : m[4] ? (m[4] === "반" ? " 30분" : " " + m[4].replace(/\s/g, "")) : ""}${m[5] ? `~${h(m[5])}시${m[6] ? " 30분" : ""}` : ""}${m[7] ? " " + m[7] : ""}`); }));
+  return out.pop() || "";
+}
+const TR_GO = /출고|출하|리퍼[브프]|리피브|셀비지|샐비지|배차|배송|상차|작업/;
 function trFields(t, base) {
-  const r = {}, no = t.match(TR_NO); if (no) r.no = no[0];
-  const x = t.replace(new RegExp(TR_NO, "g"), " ").replace(/01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}/g, " ").replace(/\d{6}\s*-\s*\d{2}\s*-\s*\d{6}/g, " ").replace(/(?<!\d)\d{12,14}(?!\d)/g, " ");
-  const num = "(\\d{1,3}(?:,\\d{3})+|\\d{5,9})", A = [new RegExp(`(?:합계\\s*금액|입금\\s*액|송금\\s*액|총\\s*금액|총액|합계|금액)\\s*(?:은|는)?\\s*[:：=]?\\s*${num}`), new RegExp(`${num}\\s*원`), /(?<![\d,])(\d{1,3}(?:,\d{3})+)(?![\d,])/];
-  for (const re of A) { const m = x.match(re); if (m) { r.amt = +m[1].replace(/,/g, ""); break; } }
-  const p = x.match(/(\d{1,2})\s*(?:plt|pallet|파렛트|파레트|팔레트|팔렛트|팔렛|팔레|파렛|빠레트|빠렛트|빠렛|p(?![a-z]))/i) || x.match(/(?:plt|파렛트|파레트|팔레트|팔렛트|팔렛)\s*(?:수량|수)?\s*[:：=]?\s*(\d{1,2})(?!\d)/i); if (p) r.plt = +p[1];
-  const md = x.match(/(?<![\d\/])(\d{1,2})\s*(?:\/|월)\s*(\d{1,2})(?![\d\/])/), d = md && +md[1] >= 1 && +md[1] <= 12 && +md[2] >= 1 && +md[2] <= 31 ? (y => { const v = `${y}-${md[1].padStart(2, "0")}-${md[2].padStart(2, "0")}`; return v < addDays(base, -180) ? `${y + 1}${v.slice(4)}` : v; })(+base.slice(0, 4)) : dateHint(x, base); if (d) r.day = d; else if (/금일|오늘|당일/.test(x)) r.day = base; else { const w = x.match(/(다음\s*주|차주)?\s*([월화수목금토일])요일/); if (w) { const bd = new Date(base + "T00:00:00").getDay(), g = ("일월화수목금토".indexOf(w[2]) - bd + 7) % 7; r.day = addDays(base, w[1] ? ((8 - bd) % 7 || 7) + (("일월화수목금토".indexOf(w[2]) + 6) % 7) : g); } }
-  const tm = x.match(/(오전|오후)?\s*(\d{1,2})\s*(?:시(?!\s*간)|:(\d{2}))\s*(\d{2}\s*분|반)?\s*(이후|이전|까지)?/); if (tm && +tm[2] <= 24) r.time = tm[0].replace(/\s+/g, " ").trim(); else { const h = x.match(/오전|오후/); if (h) r.time = h[0]; }
-  return r;
+  const no = [...t.matchAll(new RegExp(TR_NO, "g"))].map(m => m[0]).pop(), a = trAmt(t), r = { ...a, plt: trPlt(t), day: trDay(t, base), time: trTime(t) }; if (no) r.no = no;
+  const ac = t.match(TR_ACCT); if (ac) r.acct = ac.map(x => x.replace(/\s/g, "")); const mm = t.match(/\+\s*(상자|제지)|박스\s*\d+\s*개/); if (mm) r.memo = mm[0].replace(/^\+\s*/, "+"); return r;
 }
-function trParse(text, M) {
-  const out = []; let prev = null;
-  splitKakao(text).forEach(m => { const base = m.date || today(), L = m.lines.map(l => l.trim()).filter(Boolean); if (!L.length) return;
-    const who = String(m.who || "").replace(/\s/g, ""), byWho = trStores(m.who || "", M)[0] || M.stores.find(s => s.mgr && who.includes(s.mgr.replace(/\s/g, "")));
-    // 점포 이름이 나오는 줄마다 끊음(한 글에 여러 점포)
-    const parts = []; let head = []; L.forEach(l => { const st = trStores(l, M), no = l.match(TR_NO), sc = no && M.stores.find(s => s.code === no[2]), s0 = st[0] || (sc && !(parts.length && parts[parts.length - 1].s === sc) ? sc : null);
-      if (s0 && !(parts.length && parts[parts.length - 1].s === s0 && !no)) parts.push({ s: s0, L: [l] }); else if (parts.length) parts[parts.length - 1].L.push(l); else head.push(l); });
-    if (!parts.length) { const f = trFields(L.join("\n"), base), s = byWho || (m.who && prev && prev.who === m.who ? prev.s : null); if (!(f.no || f.amt || f.plt || (f.day && s && out.some(x => x.s === s && !x.day)))) return; parts.push({ s, L }); head = []; }
-    const hf = head.length ? trFields(head.join("\n"), base) : {};
-    // 같은 점포가 이름 줄 · 번호 줄로 갈라졌으면 하나로
-    const P = []; parts.forEach(p => { const q = P[P.length - 1]; if (q && q.s === p.s && !(TR_NO.test(q.L.join()) && TR_NO.test(p.L.join()))) q.L.push(...p.L); else P.push(p); });
-    P.forEach(p => { const f = trFields(p.L.join("\n"), base); if (!(f.no || f.amt || f.plt || f.day)) return;
-      const e = { s: p.s, who: m.who, at: m.time || "", base, no: f.no || "", amt: f.amt || 0, plt: f.plt || 0, day: f.day || (P.length > 1 || head.length ? hf.day : "") || "", time: f.time || hf.time || "" };
-      // 금액 · PLT를 글 두 개로 나눠 보낸 경우: 같은 날 같은 점포의 빈칸만 채움
-      const o = out.find(x => x.s && x.s === e.s && x.base === e.base && !(x.no && e.no && x.no !== e.no) && ["amt", "plt"].every(k => !x[k] || !e[k] || x[k] === e[k])); if (o) ["no", "amt", "plt", "day", "time"].forEach(k => { o[k] ||= e[k]; }); else out.push(e); prev = e; }); });
-  return out;
+// 방 이름: '트레이더스 대구 비산점' · '화성동탄' · '부첨점'(한 글자 오타)까지
+function trRoom(line, M) { const s = trStores(line, M); if (s.length) return s[0]; const w = String(line).replace(/님과 카카오톡 대화.*/, "").replace(/\s/g, ""), H = trNames(M).filter(([n]) => w.includes(n)); if (H.length) return H[0][1];
+  const F = trNames(M).filter(([n]) => n.length > 1 && [...w].some((_, i) => { const q = w.slice(i, i + n.length + 1); return q.length === n.length + 1 && q.endsWith("점") && [...n].filter((c, k) => c !== q[k]).length === 1; })); return F.length === 1 ? F[0][1] : null; }
+const trBlank = (s, base) => ({ s, base, no: "", amt: 0, plt: 0, day: "", time: "", memo: "", est: 0, photo: false, said: false, notes: [], acct: [] });
+function trRoomParse(msgs, room, M) {   // 한 방(또는 붙여넣은 조각) → 점포별 요청 [{...,paid}]
+  const who = {}, cur = {}, done = [], norm = x => String(x || "").replace(/\s/g, ""); let last = room;
+  const self = m => { const L = m.lines.join("\n"), s = trStores(L, M); return new Set(s).size === 1 ? s[0] : null; };
+  if (!room) msgs.forEach(m => { if (!TR_OURS.test(m.who)) { const s = self(m); if (s && m.who) who[m.who] = s; } });
+  const store = m => { if (room) return room; const w = norm(m.who), s = self(m); if (s) return s; if (TR_OURS.test(m.who)) return last; if (who[m.who]) return who[m.who]; const h = trRoom(m.who, M), g = M.stores.find(x => (x.talk || []).some(n => w.includes(n))) || h || M.stores.find(x => x.mgr && w.includes(norm(x.mgr))); m.guess = !!g && g !== h; return g || last; };
+  const relay = (m, t) => !/^파일:/.test(t) && /검품|파트장입|TR\s*[가-힣]|점\s*입니다/.test(t) && trAmt(t).amt;   // 우리가 전화 · 문자로 받은 요청을 방에 옮겨 적은 글
+  const close = (e, base) => { e.paid = base; done.push(e); delete cur[e.s ? e.s.name : ""]; };
+  msgs.forEach((m, mi) => { const base = m.date || today(), t = m.lines.join("\n").trim(); if (!t || /^메시지가 삭제/.test(t)) return;
+    const s = store(m), k = s ? s.name : "", rl = TR_OURS.test(m.who) && relay(m, t), ours = /^파일:.*입금\s*확인증/.test(t) || TR_OURS.test(m.who) && !relay(m, t); last = s; let c = cur[k];
+    if (c && (c.day ? c.day < addDays(base, -4) : c.only && c.base < base)) { delete cur[k]; c = null; }
+    if (ours) {
+      const nx = msgs.slice(mi + 1, mi + 3).filter(x => TR_OURS.test(x.who)).map(x => x.lines.join(" ")).join(" "), file = /^파일:.*입금\s*확인증/.test(t), say = /(입금\s*확인증|송금증|확인증).*(전달|공유|회신|전송)\s*드(?:립|려|리며|렸)/.test(t) && !/후|예정|하면/.test(t) || /입금\s*(완료|했)/.test(t) && !/하면|후|예정|될|되면/.test(t);
+      if (c && c.rl >= mi - 2 && /^사진/.test(t)) { c.photo = true; return; }
+      if (c && (file || say || /^사진$/.test(t) && (c.amt || c.photo) && !/계좌|확인\s*부탁|바코드|샘플/.test(nx))) return close(c, base);
+      if (!c || /^파일:/.test(t)) return; const ask = /\?|문의|공유\s*부탁|있으신|맞죠/.test(t), f = trFields(t, base);
+      if (/불가/.test(t) && /금주|셀비지/.test(t) && !c.amt) { delete cur[k]; return; }
+      if (f.day && !ask && /진행|출고|인수|입차|배차|입금/.test(t) && !/마감|회의/.test(t.split("\n").find(l => /익일|내일/.test(l)) || "")) { c.day = f.day; c.said = true; }
+      const yes = ask && msgs.slice(mi + 1).find(x => !TR_OURS.test(x.who)), okd = !ask || yes && /^(네|넵|예|맞)/.test(yes.lines[0].trim());
+      if (okd) { if (f.plt && (!c.plt || /변경/.test(t))) c.plt = f.plt; if (f.amt && !c.amt) c.amt = f.amt; } return;
+    }
+    if (/^(사진|파일:.*\.(jpg|png))/i.test(t)) { if (!c && done.some(x => x.s === s && x.paid === base)) return; if (c && !(c.only && c.base < base)) c.photo = true; else cur[k] = Object.assign(trBlank(s, base), { photo: true, only: true }); return; }
+    const f = trFields(t, base), acctMsg = /계좌/.test(t), p = done.filter(x => x.s === s).pop(), after = p && p.paid === base && !c;
+    if (after || p && f.no && !f.amt && !c) { if (f.no) p.no ||= f.no; if (f.plt && !p.plt) p.plt = f.plt; if (after && f.add >= 1000) cur[k] = Object.assign(trBlank(s, base), { amt: f.add, plt: 0, day: base, extra: true, said: true, memo: "추가 입금" }); if (after) return; if (!f.day) return; }
+    if (c && /(차주|다음\s*주)(에|로)?\s*(미루|진행)|금일은? 진행 안/.test(t) && !f.amt) { delete cur[k]; return; }
+    if (c && /(내일|익일)\s*다시|금액이?\s*변경될/.test(t) && !f.amt) { c.day = addDays(base, 1); c.said = true; c.amt = /변경될|말씀/.test(t) ? 0 : c.amt; return; }
+    const tell = f.no || f.amt || f.plt || f.est || f.day && TR_GO.test(t) || f.day && c && !c.only && /진행|보내|결[제재]|변경|입금|목요일|금요일/.test(t); if (!tell && !(c && f.time)) { if (c && f.acct) c.acct.push(...f.acct); if (c && c.only && acctMsg) delete cur[k]; return; }
+    if (/(보내야\s*하나|받으시면)/.test(t) || !c && acctMsg && !f.amt && !f.plt) return;
+    if (!c) c = cur[k] = trBlank(s, base); c.only = false; c.last = base; c.guess = !!m.guess;
+    if (f.day && (f.day >= base || !c.day) && !(acctMsg && !f.amt && !f.plt)) { c.day = f.day; c.said = true; } else if (!c.said && !f.day || c.day && c.day < base && (f.amt || f.plt)) c.day = "";
+    if (f.amt) { c.amt = f.amt; c.est = 0; c.bad = f.bad || ""; c.addw = 0; } else if (f.add) c.addw = f.add; if (f.est && !c.amt) c.est = f.est;
+    if (f.plt) c.plt = f.plt; if (f.no) c.no = f.no; if (f.time) c.time = f.time; if (f.memo) c.memo = f.memo; if (f.acct) c.acct.push(...f.acct); if (rl) c.rl = mi; if (acctMsg) { c.acctw = true; if (!f.amt && !f.plt) c.photo = false; }
+    // 날짜 말이 없으면 보낸 날 출고로 봄(목 · 금 요청은 거의 당일 건) — 월~수는 빈칸으로 두고 고르게
+    if (!c.day && [4, 5].includes(trDow(base))) { c.day = base; c.said = false; } });
+  Object.values(cur).forEach(c => { if (!c.only) done.push(c); }); return done;
 }
+function trParse(text, M) {   // → [{요청}] : 아직 입금 전인 건. 모두 끝난 대화면 점포별 마지막 건을 '끝난 건'으로
+  const T = String(text || "").replace(/\r/g, "").replace(/\u200b/g, ""), rooms = []; let b = { room: null, L: [] };
+  T.split("\n").forEach(l => { if (/님과 카카오톡 대화\s*$/.test(l)) { rooms.push(b); b = { room: trRoom(l, M), L: [] }; } else b.L.push(l); }); rooms.push(b); let out = [], closed = [];
+  rooms.forEach(r => { const x = r.L.join("\n"); if (!x.trim()) return; const talk = /^\[[^\]]+\]\s*\[(오전|오후)/m.test(x) || r.room || /^\d{4}[년.].*(오전|오후).*,.*:/m.test(x), ms = splitKakao(x).filter(m => m.lines.join("").trim()).map(m => ({ ...m, lines: m.lines.filter(l => !/님이 .*(초대했습니다|나갔습니다)\.?$/.test(l)) }));
+    const multi = ms.length && ms.every(m => !m.who || new Set(trStores(m.lines.join("\n"), M)).size > 1), E = multi && !r.room ? trLines(ms, M) : trRoomParse(ms, r.room, M), lim = r.room || /^-+\s*\d{4}년/m.test(x) ? addDays(today(), -4) : "";
+    const open = E.filter(e => !e.paid && !(lim && (e.day || e.last || e.base) < lim)); out.push(...open); if (!open.length) { const last = {}; E.filter(e => e.paid && !e.extra).forEach(e => { last[e.s ? e.s.name : ""] = e; }); closed.push(...Object.values(last)); } });
+  out.forEach(e => { e.notes = trNotes(e); }); out.closed = closed; return out;
+}
+function trNotes(e) { const n = []; if (e.guess && e.s) n.push("점포는 보낸 사람 이름으로 정함"); if (e.day && !e.said) n.push("날짜 말이 없어 보낸 날로 넣음"); if (!e.amt && e.est) n.push(`예상 금액 ${won(e.est)}원 — 확정 금액 기다림`); else if (!e.amt && e.photo) n.push("금액이 사진에 있음 — 사진 보고 넣기"); if (e.addw) n.push(`추가 금액 ${won(e.addw)}원 말 있음 — 합계 확인`); if (e.bad) n.push(e.bad); if (e.acctw) n.push("계좌 바뀐다는 글 있음 — 통장사본과 대조"); return n; }
+// 한 글에 여러 점포를 줄줄이 적은 경우(점포 이름 줄마다 한 건)
+function trLines(ms, M) { const out = []; ms.forEach(m => { const base = m.date || today(), L = m.lines.map(l => l.trim()).filter(Boolean), parts = [], head = [];
+    L.forEach(l => { const st = trStores(l, M), no = l.match(TR_NO), sc = no && M.stores.find(s => s.code === no[2]), q = parts[parts.length - 1], s0 = st[0] || (sc && !(q && q.s === sc) ? sc : null);
+      if (s0 && !(q && q.s === s0 && !(no && TR_NO.test(q.L.join())))) parts.push({ s: s0, L: [l] }); else if (q) q.L.push(l); else head.push(l); });
+    if (!parts.length) parts.push({ s: null, L: head.splice(0) }); const hf = trFields(head.join("\n"), base);
+    parts.forEach(p => { const f = trFields(p.L.join("\n"), base); if (!(f.no || f.amt || f.plt || f.est || f.day && TR_GO.test(p.L.join()))) return; const e = Object.assign(trBlank(p.s, base), { no: f.no || "", amt: f.amt || 0, plt: f.plt || 0, est: f.est || 0, bad: f.bad || "", day: f.day || hf.day || "", time: f.time || hf.time || "", memo: f.memo || "", acct: f.acct || [], said: true, addw: f.add || 0 });
+      if (!e.day && [4, 5].includes(trDow(base))) { e.day = base; e.said = false; } out.push(e); }); }); return out; }
+// ---- 카톡 화면 캡처 → 글(이 PC 브라우저 안에서만 읽음, 그림을 밖으로 보내지 않음) ----
+// 두 가지로 손질한 그림을 따로 읽어 금액 · PLT가 서로 같을 때만 넣고, 다르면 빈칸 + 알림
+let trOcrP = null;
+const trOcr = () => trOcrP ||= (async () => { if (!window.Tesseract) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; s.onload = ok; s.onerror = () => no(new Error("글자 읽기 도구를 받지 못했습니다(인터넷 확인)")); document.head.appendChild(s); });
+  const W = await Promise.all(["kor", "eng"].map(l => Tesseract.createWorker(l, 1))); for (const w of W) await w.setParameters({ tessedit_pageseg_mode: "6" }); return W; })().catch(e => { trOcrP = null; throw e; });
+async function trShot(file) {
+  const bm = await createImageBitmap(file), W0 = bm.width, H0 = bm.height; if (H0 > 6000) throw new Error("캡처가 너무 깁니다. 나눠서 넣어 주세요");
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, c0 = mk(W0, H0), g0 = c0.getContext("2d", { willReadFrequently: true }); g0.drawImage(bm, 0, 0); const px = g0.getImageData(0, 0, W0, H0).data;
+  const k = Math.max(1, Math.min(3, Math.sqrt(1.2e7 / (W0 * H0)), W0 > 900 ? 1.3 : 3)), W = Math.round(W0 * k), H = Math.round(H0 * k), c1 = mk(W, H), g1 = c1.getContext("2d", { willReadFrequently: true }); g1.imageSmoothingQuality = "high"; g1.drawImage(bm, 0, 0, W, H);
+  const im = g1.getImageData(0, 0, W, H), d = im.data, L = new Uint8Array(W * H); let sum = 0; for (let i = 0; i < L.length; i++) { L[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; sum += L[i]; }
+  // A: 밝기만 · B: 둘레보다 어두운(어두운 화면이면 밝은) 획만 남김 — 방 이름 · 보낸 사람처럼 흐린 글자용
+  const put = f => { const o = g1.createImageData(W, H); for (let i = 0; i < L.length; i++) { o.data[i * 4] = o.data[i * 4 + 1] = o.data[i * 4 + 2] = f(i); o.data[i * 4 + 3] = 255; } g1.putImageData(o, 0, 0); return new Promise(r => c1.toBlob(r)); };
+  const dark = sum / L.length < 90, A = await put(i => dark ? 255 - L[i] : L[i]);
+  const I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { s += L[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } } const R = Math.round(14 * Math.min(k, 3));
+  const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - R), b = Math.min(W, x + R + 1), c = Math.max(0, y - R), e = Math.min(H, y + R + 1), m = (I[e * (W + 1) + b] - I[c * (W + 1) + b] - I[e * (W + 1) + a] + I[c * (W + 1) + a]) / ((b - a) * (e - c)), v = (dark ? L[i] - m : m - L[i]); return Math.max(0, Math.min(255, 255 - (v - 6) * 5)); });
+  const [w, en] = await trOcr(), run = async (b, z) => ((await (z || w).recognize(b))).data.lines.map(l => ({ t: l.text.trim(), x0: l.bbox.x0 / k, x1: l.bbox.x1 / k, y0: l.bbox.y0 / k, y1: l.bbox.y1 / k })).filter(l => l.t);
+  // 글자 둘레 바탕색: 노랑 = 우리쪽 · 흰색(어두운 화면은 진회색) = 상대 말풍선 · 그 밖 = 방 이름/보낸 사람/날짜
+  const kind = l => { const n = { y: 0, w: 0, o: 0 }; for (let y = l.y0 - 1; y <= l.y1 + 1; y += 2) for (let x = l.x0; x < l.x1; x += 2) { const i = (Math.min(H0 - 1, Math.max(0, Math.round(y))) * W0 + Math.min(W0 - 1, Math.round(x))) * 4, r = px[i], g = px[i + 1], b = px[i + 2]; if (r > 225 && g > 200 && b < 130) n.y++; else if (r > 246 && g > 246 && b > 246 || dark && Math.abs(r - b) < 6 && r > 40 && r < 72) n.w++; else n.o++; } const t = n.y + n.w + n.o; return n.y / t > .35 ? "y" : n.w / t > .35 ? "w" : "o"; };
+  const a = await run(A), b = await run(B); [a, b].forEach(q => q.forEach(l => { l.k = kind(l); }));
+  // 한글 읽기는 'PLT'를 숫자로 잘못 읽음 → 같은 줄을 영문 읽기로 한 번 더 봐서 'N PLT'만 보탬
+  for (const [q, p] of [[a, A], [b, B]]) (await run(p, en)).forEach(l => { const m = l.t.match(/(?<![\d.,])(\d{1,2})\s*p[l1i|][t7]/i), o = m && q.find(x => x.k !== "o" && Math.abs((x.y0 + x.y1) - (l.y0 + l.y1)) < (x.y1 - x.y0)); if (o && !trPlt(o.t)) o.t += ` (${m[1]}PLT)`; }); return { a, b, W: W0, H: H0 };
+}
+function trShotText(q, M, which) {   // 읽은 줄 → 카톡 '대화 내보내기' 모양 글
+  const T = l => l.t.replace(/(\d)\s*[,.]\s+(?=\d{3})/g, "$1,"), out = [], names = l => { const w = l.t.replace(/\s/g, ""); return M.stores.find(s => (s.talk || []).some(n => w.includes(n)) || s.mgr && w.includes(s.mgr.replace(/\s/g, ""))); };
+  const D = l => (l.t.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/) || []).slice(1), side = [...q.a, ...q.b].filter(l => l.k === "o"), top = side.filter(l => l.y0 < Math.min(q.H * .25, 170)).sort((x, y) => x.y0 - y.y0), room = top.map(l => /년.*월/.test(l.t) ? null : trRoom(l.t, M)).find(Boolean);
+  const ev = [...q[which].filter(l => l.k !== "o").map(l => ({ ...l, z: "m" })), ...side.filter(l => D(l).length === 3).map(l => ({ ...l, z: "d" })), ...side.filter(l => D(l).length !== 3 && l.x0 < q.W * .35 && !/오[전후]\s*\d/.test(l.t) && (names(l) || /킹[콩콤공]/.test(l.t) || /[가-힣A-Za-z]{2}/.test(l.t) && q[which].some(b => b.k === "w" && b.y0 > l.y0 && b.y0 - l.y1 < (l.y1 - l.y0) * 1.8 && Math.abs(b.x0 - l.x0) < (l.y1 - l.y0) * 2.5))).map(l => ({ ...l, z: "n" }))].sort((x, y) => x.y0 - y.y0);
+  let who = "", p = null, ld = ""; if (room) out.push(`트레이더스 ${room.name} 님과 카카오톡 대화`);
+  ev.forEach(l => { if (l.z === "d") { const [y, m, d] = D(l), t = `--------------- ${y}년 ${m}월 ${d}일 월요일 ---------------`; if (t !== ld) out.push(ld = t); p = null; return; } if (l.z === "n") { who = l.t.replace(/[\[\]]/g, "").replace(/킹[콤공]/, "킹콩"); p = null; return; }
+    const me = l.k === "y" ? "킹콩" : who || "상대", h = l.y1 - l.y0; if (p && p.me === me && l.y0 - p.y1 < h * .75) out.push(T(l)); else out.push(`[${me}] [오전 0:00] ${T(l)}`); p = { me, y1: l.y1 }; });
+  return out.join("\n");
+}
+function trShotParse(q, M) {   // 두 번 읽은 값을 맞춰 봄
+  const ta = trShotText(q, M, "a"), tb = trShotText(q, M, "b"), a = trParse(ta, M), b = trParse(tb, M), fix = (X, Y) => X.map((e, i) => { const o = Y.find(x => x.s === e.s && x.day === e.day) || (X.length === Y.length ? Y[i] : null), n = e.notes || (e.notes = []);
+    [["amt", "금액", v => won(v) + "원"], ["plt", "PLT", v => v + "PLT"], ["no", "확정번호", v => v]].forEach(([k, w, f]) => { const y = o ? o[k] : 0; if (e[k] === y) return; if (k === "plt" && (!e[k] || !y) || k === "no" && (!e[k] || !y)) { e[k] ||= y; if (k === "plt") n.push(`캡처 PLT가 흐림 — ${f(e[k])} 맞는지 확인`); return; } n.push(`캡처 ${w}이(가) 흐림: ${[e[k], y].filter(Boolean).map(f).join(" / ")} — 보고 넣기`); e[k] = k === "no" ? "" : 0; });
+    if (o && o.day && o.day !== e.day) { n.push(`캡처 출고일이 흐림: ${dLabel(e.day)} / ${dLabel(o.day)}`); e.day = ""; } n.push("캡처에서 읽음 — 그림과 대조"); e.cap = true; return e; });
+  const E = fix(a.length || !b.length ? a : b, a.length || !b.length ? b : a); E.closed = a.length || b.length ? [] : fix(a.closed, b.closed); E.text = ta; return E;
+}
+
 const trDow = d => d ? new Date(d + "T00:00:00").getDay() : -1;
 const trDest = (s, day) => s ? s.to[trDow(day)] || "" : "";
-const trKey = r => r.no || "";
+const trKeys = r => [r.no, r.store && r.day && r.amt ? `${r.store}|${r.day}|${r.amt}` : ""].filter(Boolean);
 function trCheck(r, M, all) {   // pay = 지출결의서 막는 이유 · go = 배차요청서 막는 이유 · warn = 알림만
   const s = M.stores.find(x => x.name === r.store), pay = [], go = [], warn = [], done = trGet("done", {});
   if (!s) { pay.push("점포를 골라 주세요"); go.push("점포를 골라 주세요"); return { s, pay, go, warn }; }
   if (!s.acct) pay.push(s.on ? "계좌번호 없음" : "거래중지 점포 — 새 계좌 없음"); if (!r.amt) pay.push("금액 없음");
   if (!r.plt) go.push("PLT 없음"); if (!r.day) go.push("출고일 없음"); if (!r.to) go.push("도착지 없음"); if (r.to && !M.kk.some(k => k.name === r.to)) go.push("도착지 주소 없음");
-  const n = r.no.match(TR_NO); if (r.no && !n) pay.push("확정번호 형식이 다름"); else if (n && s.code && n[2] !== s.code) pay.push(`확정번호가 다른 점포(${(M.stores.find(x => x.code === n[2]) || {}).name || n[2]})`); if (!r.no) warn.push("확정번호 없음");
+  const n = r.no.match(TR_NO); if (r.no && !n) pay.push("확정번호 형식이 다름"); else if (n && s.code && n[2] !== s.code) pay.push(`확정번호가 다른 점포(${(M.stores.find(x => x.code === n[2]) || {}).name || n[2]})`);
   if (r.no && all.filter(x => x.no === r.no).length > 1) pay.push("같은 확정번호가 두 줄"); else if (!r.no && r.amt && all.filter(x => x.store === r.store && x.amt === r.amt).length > 1) pay.push("같은 점포 · 같은 금액이 두 줄");
-  const dn = done[r.no]; let redo = false; if (r.no && dn && dn.id !== r.id) { pay.push(`${dLabel(dn.day)} 지출결의서에 이미 넣은 번호`); redo = true; } else if (r.paid) warn.push(`${dLabel(r.paid)} 지출결의서 만듦`);
+  const dn = trKeys(r).map(k => done[k]).find(x => x && x.id !== r.id); let redo = false; if (dn) { pay.push(`${dLabel(dn.day)} 지출결의서에 이미 넣은 건`); redo = true; } else if (r.paid) warn.push(`${dLabel(r.paid)} 지출결의서 만듦`);
+  const bad = (r.acct || []).find(a => s.acct && a !== s.acct); if (bad) pay.push(`카톡에 적힌 계좌가 기준정보와 다름(${bad})`); (r.notes || []).forEach(n => warn.push(n)); if (r.extra) go.splice(0, 9, "추가 입금 건 — 배차 없음"); if (r.amt && r.plt && !r.extra && (r.amt / r.plt > 3e6 || r.amt / r.plt < 15e4)) warn.push(`PLT당 ${won(Math.round(r.amt / r.plt))}원 — 평소와 다름, 금액 확인`);
   if (r.day && r.day < today()) warn.push("지난 출고일"); if (r.day && ![3, 4, 5].includes(trDow(r.day)) && !r.to) warn.push("분배표에 없는 요일(수 · 목 · 금만 있음)");
   return { s, pay, go, warn, redo };
 }
@@ -1081,8 +1198,9 @@ function viewTraders(v) {
   const C = M ? R.map(r => trCheck(r, M, R)) : [], sel = i => !R[i].off, pay = R.filter((r, i) => sel(i) && C[i] && !C[i].pay.length), go = R.filter((r, i) => sel(i) && C[i] && !C[i].go.length), sum = pay.reduce((a, r) => a + r.amt, 0), nSel = R.filter(r => !r.off).length;
   v.innerHTML = `<div class="card"><h2>트레이더스 — 지출결의서 · 배차요청서</h2>
     ${M ? `<div class="row" style="margin:8px 0 12px"><span class="muted">기준정보 ${esc(M.name)} · 거래처 ${M.stores.filter(s => s.on).length}곳 · ${fmtSec(M.at).slice(0, 10)} 올림</span><label class="btn sm" style="display:inline-flex;align-items:center">기준정보 바꾸기<input type="file" id="tr-m" accept=".xlsx" hidden></label></div>
-      <div class="field"><label for="tr-text">카톡 요청 글 붙여넣기</label><textarea id="tr-text" rows="5" placeholder="트레이더스 하남점&#10;확정번호 202612232011001&#10;금액 1,982,770원 / 3PLT / 12/24 출고">${esc(TR.text)}</textarea></div>
-      <div class="row" style="margin-top:8px"><button class="btn primary" id="tr-read" type="button">읽기</button><button class="btn sm" id="tr-add" type="button">한 줄 추가</button><span style="flex:1"></span><button class="btn sm danger" id="tr-clear" type="button" ${R.length ? "" : "disabled"}>전체 삭제</button></div>`
+      <div class="field"><label for="tr-text">카톡 글이나 캡처 붙여넣기(Ctrl+V) · 캡처 그림 · 대화 내보내기 파일은 끌어다 놓아도 됨</label><textarea id="tr-text" rows="6" placeholder="[트레이더스 구성점 담당자] [오후 12:57] 안녕하세요 구성점 입니다&#10;익일(24일) 리퍼브 3파렛트&#10;금액은 1,234,500원 입니다">${esc(TR.text)}</textarea></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" id="tr-read" type="button">읽기</button><label class="btn sm" style="display:inline-flex;align-items:center">캡처 · 파일 고르기<input type="file" id="tr-f" accept="image/*,.txt" multiple hidden></label><button class="btn sm" id="tr-add" type="button">한 줄 추가</button><span class="muted" id="tr-st" role="status"></span><span style="flex:1"></span><button class="btn sm danger" id="tr-clear" type="button" ${R.length ? "" : "disabled"}>전체 삭제</button></div>
+      ${(TR.shots || []).length ? `<div class="tr-shots">${TR.shots.map((x, i) => `<figure><a href="${x.url}" target="_blank" rel="noopener"><img src="${x.url}" alt="넣은 캡처 ${i + 1}"></a><figcaption><details><summary>읽은 글</summary><pre>${esc(x.text)}</pre></details><button class="btn sm ghost" type="button" data-sx="${i}" aria-label="캡처 ${i + 1} 치우기">✕</button></figcaption></figure>`).join("")}</div>` : ""}</div>`
     : `<div class="onb-drops">${drop("tr-m", "트레이더스_기준정보.xlsx", "여기로 끌어다 놓거나 눌러서 고르기", "계좌 · 담당자 · 주소 · 도착지 · 지출결의서 양식 — 이 PC에만 저장", ".xlsx")}</div>`}</div>
   ${M && R.length ? `<div class="tbl-wrap trd" style="max-height:none;margin-top:12px"><table class="tbl"><thead><tr><th></th><th>확인</th><th>점포 · 계좌</th><th>확정번호</th><th>금액(원)</th><th>PLT</th><th>출고일</th><th>시간</th><th>도착지</th><th>비고</th><th></th></tr></thead><tbody>${R.map((r, i) => { const c = C[i], bad = [...new Set([...c.pay, ...c.go])];
       return `<tr data-r="${i}"><td><input type="checkbox" class="ck" data-f="off" ${r.off ? "" : "checked"} aria-label="넣기"></td><td class="tr-ck">${bad.length ? `<span class="conf c-yellow">확인 필요</span><div>${bad.map(esc).join("<br>")}</div>` : `<span class="conf c-green">준비됨</span>`}${c.redo ? `<button class="btn sm" data-redo type="button">다시 만들기 허용</button>` : ""}${c.warn.map(w => `<div class="kmeta">${esc(w)}</div>`).join("")}</td><td><select data-f="store" aria-label="점포"><option value="">고르기</option>${M.stores.map(s => `<option ${s.name === r.store ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><div class="kmeta num">${esc(c.s?.acct || "계좌 없음")}</div></td>
@@ -1098,21 +1216,34 @@ function viewTraders(v) {
   const mi = $("#tr-m", v); if (mi) mi.onchange = e => mf(e.target.files[0]);
   $$(".onb-drop", v).forEach(z => { z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = () => z.classList.remove("on"); z.ondrop = e => { e.preventDefault(); z.classList.remove("on"); mf(e.dataTransfer.files[0]); }; });
   if (!M) return;
-  const add = e => { const day = e.day || ""; R.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), store: e.s?.name || "", no: e.no || "", amt: e.amt || 0, plt: e.plt || 0, day, time: e.time || "", to: trDest(e.s, day), toBy: false, memo: "", off: false, paid: "" }); };
+  const add = (e, x) => { const day = e.day || ""; R.push({ id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), store: e.s?.name || "", no: e.no || "", amt: e.amt || 0, plt: e.plt || 0, day, time: e.time || "", to: trDest(e.s, day), toBy: false, memo: e.memo || "", off: false, paid: "", notes: e.notes || [], acct: e.acct || [], extra: !!e.extra, ...x }); };
+  // 읽은 요청 → 표: 같은 점포 · 같은 출고일이 있으면 새 줄 대신 바뀐 값만 고침(어제 PLT, 오늘 금액처럼 나눠 오는 게 보통)
+  const take = L => { let n = 0, u = 0, d = 0; L.forEach(e => { const nm = e.s?.name || "", o = R.find(r => e.no && r.no ? r.no === e.no : nm && r.store === nm && !!r.extra === !!e.extra && (!e.extra || r.amt === e.amt) && (r.day === e.day || !r.day || !e.day));
+      if (!o) { add(e); n++; return; } const ch = ["no", "amt", "plt", "day", "time", "memo"].filter(k => e[k] && e[k] !== o[k]); if (o.off && o.closed) { o.off = false; o.closed = false; }
+      if (o.paid && ch.includes("amt")) { add(e, { notes: [...(e.notes || []), `이 점포는 ${dLabel(o.paid)} ${won(o.amt)}원으로 지출결의서를 만들었음 — 금액이 바뀐 건지 확인`], off: true }); n++; return; }
+      ch.forEach(k => { o[k] = e[k]; }); o.notes = e.notes || []; if (e.acct && e.acct.length) o.acct = e.acct; if (ch.includes("day") && !o.toBy) o.to = trDest(e.s, o.day); if (ch.length) u++; else d++; });
+    let z = 0; if (!L.length) (L.closed || []).forEach(e => { if (R.some(r => r.store === e.s?.name && r.day === e.day)) return; add(e, { off: true, closed: true, notes: [`${dLabel(e.paid)} 입금확인증 보낸 끝난 건 — 다시 만들 때만 체크`] }); z++; }); return { n, u, d, z }; };
+  const say = r => toast([r.n && `${r.n}건 읽음`, r.u && `${r.u}건 바뀐 값으로 고침`, r.d && `이미 있는 ${r.d}건`, r.z && `새 요청 없음 · 끝난 건 ${r.z}건은 체크를 풀어 둠`].filter(Boolean).join(" · ") || "새 요청을 찾지 못했습니다. [한 줄 추가]로 넣어 주세요");
+  const files = async F => { F = [...F]; if (!F.length || TR.busy) return; TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0 }, plus = r => Object.keys(tot).forEach(k => { tot[k] += r[k]; }), err = [];
+    const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
+    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const E = trShotParse(await trShot(im[i]), M); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
+    if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
   $("#tr-text", v).oninput = e => { TR.text = e.target.value; };
-  $("#tr-read", v).onclick = () => { if (!TR.text.trim()) return toast("붙여넣을 내용이 없습니다"); const L = trParse(TR.text, M); let n = 0, d = 0; if (!L.length) return toast("점포 · 금액 · PLT를 찾지 못했습니다. [한 줄 추가]로 넣어 주세요");
-    L.forEach(e => { const o = R.find(r => e.no ? r.no === e.no : e.s && r.store === e.s.name && r.day === e.day && r.amt === e.amt && r.plt === e.plt); if (o) d++; else { add(e); n++; } }); TR.text = ""; keep(); toast(`${n}건 읽음${d ? ` · 이미 있는 ${d}건은 뺌` : ""}`); re(); };
+  $("#tr-text", v).onpaste = e => { const f = [...e.clipboardData.files].filter(x => /^image\//.test(x.type)); if (f.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); files(f); } };
+  $("#tr-f", v).onchange = e => files(e.target.files); const dz = $("#tr-text", v).closest(".card"); dz.ondragover = e => { e.preventDefault(); dz.classList.add("tr-on"); }; dz.ondragleave = () => dz.classList.remove("tr-on"); dz.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); dz.classList.remove("tr-on"); files(e.dataTransfer.files); };
+  $$("[data-sx]", v).forEach(b => b.onclick = () => { URL.revokeObjectURL(TR.shots.splice(+b.dataset.sx, 1)[0].url); re(); });
+  $("#tr-read", v).onclick = () => { if (!TR.text.trim()) return toast("붙여넣을 내용이 없습니다"); const r = take(trParse(TR.text, M)); if (r.n + r.u + r.d + r.z) TR.text = ""; keep(); say(r); re(); };
   $("#tr-add", v).onclick = () => { add({}); keep(); re(); };
-  $("#tr-clear", v).onclick = () => { if (!confirm("표를 모두 지울까요?")) return; const old = JSON.stringify(R); trPut("rows", []); re(); actionToast("모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); if (S.tab === "traders") viewTraders($("#view")); }); };
-  $$("[data-r]", v).forEach(tr => { const r = R[+tr.dataset.r]; const rd = $("[data-redo]", tr); if (rd) rd.onclick = () => { if (!confirm(`확정번호 ${r.no}은(는) 이미 지출결의서에 넣었습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); delete dn[r.no]; trPut("done", dn); re(); };
+  $("#tr-clear", v).onclick = () => { if (!confirm("표를 모두 지울까요?")) return; const old = JSON.stringify(R); trPut("rows", []); (TR.shots || []).forEach(x => URL.revokeObjectURL(x.url)); TR.shots = []; re(); actionToast("모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); if (S.tab === "traders") viewTraders($("#view")); }); };
+  $$("[data-r]", v).forEach(tr => { const r = R[+tr.dataset.r]; const rd = $("[data-redo]", tr); if (rd) rd.onclick = () => { if (!confirm(`${r.store} ${r.no || won(r.amt) + "원"}은(는) 이미 지출결의서에 넣었습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); trKeys(r).forEach(k => delete dn[k]); trPut("done", dn); re(); };
     $("[data-del]", tr).onclick = () => { R.splice(+tr.dataset.r, 1); keep(); re(); };
     $$("[data-f]", tr).forEach(i => i.onchange = () => { const k = i.dataset.f, val = i.value.trim(), s = () => M.stores.find(x => x.name === r.store);
       if (k === "off") r.off = !i.checked; else if (k === "amt" || k === "plt") r[k] = +val.replace(/[^\d]/g, "") || 0; else r[k] = k === "no" ? val.replace(/\s/g, "") : val;
-      if (k === "to") r.toBy = !!val; if ((k === "store" || k === "day") && !r.toBy) r.to = trDest(s(), r.day); if (["store", "amt", "no"].includes(k)) r.paid = ""; keep(); re(); }); });
+      if (k === "amt" || k === "plt" || k === "day") r.notes = (r.notes || []).filter(n => !(k === "day" ? /보낸 날로|출고일이/ : k === "amt" ? /금액/ : /PLT가/).test(n)); if (k === "to") r.toBy = !!val; if ((k === "store" || k === "day") && !r.toBy) r.to = trDest(s(), r.day); if (["store", "amt", "no"].includes(k)) r.paid = ""; keep(); re(); }); });
   const pd = $("#tr-pd", v); if (pd) pd.onchange = e => { TR.pd = e.target.value; };
   const bp = $("#tr-pay", v); if (bp) bp.onclick = async () => { const again = pay.filter(r => r.paid); if (again.length && !confirm(`${again.map(r => r.store).join(", ")}은(는) 이미 지출결의서를 만들었습니다. 다시 만들까요?`)) return;
     if (nSel > pay.length && !confirm(`확인이 필요한 ${nSel - pay.length}건은 지출결의서에서 빠집니다. 그대로 만들까요?`)) return; bp.disabled = true;
-    try { const day = $("#tr-pd", v).value || today(); trSave(await trPayXlsx(pay, M, day), `지출결의서_트레이더스_${day.replace(/-/g, "")}${pay.length === 1 ? "_" + pay[0].store : ""}.xlsx`); const dn = trGet("done", {}); pay.forEach(r => { r.paid = day; if (r.no) dn[r.no] = { day, id: r.id, store: r.store, amt: r.amt }; }); trPut("done", dn); keep(); re(); toast(`지출결의서 ${pay.length}건 · ${won(sum)}원`); } catch (e) { toast(e.message); bp.disabled = false; } };
+    try { const day = $("#tr-pd", v).value || today(); trSave(await trPayXlsx(pay, M, day), `지출결의서_트레이더스_${day.replace(/-/g, "")}${pay.length === 1 ? "_" + pay[0].store : ""}.xlsx`); const dn = trGet("done", {}); pay.forEach(r => { r.paid = day; trKeys(r).forEach(k => { dn[k] = { day, id: r.id, store: r.store, amt: r.amt }; }); }); trPut("done", dn); keep(); re(); toast(`지출결의서 ${pay.length}건 · ${won(sum)}원`); } catch (e) { toast(e.message); bp.disabled = false; } };
   const bg = $("#tr-go", v); if (bg) bg.onclick = async () => { if (nSel > go.length && !confirm(`확인이 필요한 ${nSel - go.length}건은 배차요청서에서 빠집니다. 그대로 만들까요?`)) return; try { trSave(await trGoXlsx(go, M), `배차요청서_트레이더스_${[...new Set(go.map(r => r.day))].sort()[0].replace(/-/g, "")}.xlsx`); } catch (e) { toast(e.message); } };
   const bc = $("#tr-cp", v); if (bc) bc.onclick = async () => { const t = trGoText(go, M); try { await navigator.clipboard.writeText(t); toast("배차 요청 글을 복사했습니다 — 배차방에 붙여넣으세요"); } catch (_) { shareText(t); } };
 }
@@ -6374,6 +6505,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 202, who: ["admin"], t: "[트레이더스] 카톡 캡처 붙여넣기 · 대화 내보내기 파일 넣기 · 나눠 온 글과 정정 금액을 한 건으로 합침 · 입금 끝난 건은 뺌 · 두 번 송금 막기" },
   { b: 201, who: ["admin"], t: "[트레이더스] 새 메뉴 — 카톡 요청 글로 지출결의서 · 배차요청서 만들기(계좌 · 도착지 자동)" },
   { b: 200, who: ["admin"], t: "[출고통보] 올린 출고요청서의 센터만 나옴(대장 · 구글시트 자료 안 씀) · 센터별 [빼기] · 전체 삭제하면 목록까지 비움 · 통보문 칸 높이를 옆 칸과 같이 맞춤 · 전체 삭제 · 파일 끌어다 놓기 칸 · 보냄 표시 취소" },
   { b: 193, who: ["admin"], t: "[출고통보] 카톡 글을 붙여넣을 때마다 새로 배차된 센터만 [신규]로 모아 보여 줌 · 차량 추가 안내" },
