@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "226";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "227";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2214,9 +2214,9 @@ async function trShot(file) {
   const [w, en, w2] = await trOcr(), run = async (b, z) => ((await (z || w).recognize(b))).data.lines.map(l => ({ t: l.text.trim(), x0: l.bbox.x0 / k, x1: l.bbox.x1 / k, y0: l.bbox.y0 / k, y1: l.bbox.y1 / k })).filter(l => l.t);
   // 글자 둘레 바탕색: 노랑 = 우리쪽 · 흰색(어두운 화면은 진회색) = 상대 말풍선 · 그 밖 = 방 이름/보낸 사람/날짜
   const kind = l => { const n = { y: 0, w: 0, o: 0 }; for (let y = l.y0 - 1; y <= l.y1 + 1; y += 2) for (let x = l.x0; x < l.x1; x += 2) { const i = (Math.min(H0 - 1, Math.max(0, Math.round(y))) * W0 + Math.min(W0 - 1, Math.round(x))) * 4, r = px[i], g = px[i + 1], b = px[i + 2]; if (r > 225 && g > 200 && b < 130) n.y++; else if (r > 246 && g > 246 && b > 246 || dark && Math.abs(r - b) < 6 && r > 40 && r < 72) n.w++; else n.o++; } const t = n.y + n.w + n.o; return n.y / t > .35 ? "y" : n.w / t > .35 ? "w" : "o"; };
-  const [a, b] = await Promise.all([run(A), run(B, w2)]); [a, b].forEach(q => q.forEach(l => { l.k = kind(l); }));
+  const [a, b, ea, eb] = await Promise.all([run(A), run(B, w2), run(A, en), run(B, en)]); [a, b].forEach(q => q.forEach(l => { l.k = kind(l); }));   /* b227: 한글 2 · 영문 읽기 모두 동시에 */
   // 한글 읽기는 'PLT'를 숫자로 잘못 읽음 → 같은 줄을 영문 읽기로 한 번 더 봐서 'N PLT'만 보탬
-  for (const [q, p] of [[a, A], [b, B]]) (await run(p, en)).forEach(l => { const m = l.t.match(/(?<![\d.,])(\d{1,2})\s*p[l1i|][t7]/i), o = m && q.find(x => x.k !== "o" && Math.abs((x.y0 + x.y1) - (l.y0 + l.y1)) < (x.y1 - x.y0)); if (o && !trPlt(o.t)) o.t += ` (${m[1]}PLT)`; }); return { a, b, W: W0, H: H0 };
+  for (const [q, E] of [[a, ea], [b, eb]]) E.forEach(l => { const m = l.t.match(/(?<![\d.,])(\d{1,2})\s*p[l1i|][t7]/i), o = m && q.find(x => x.k !== "o" && Math.abs((x.y0 + x.y1) - (l.y0 + l.y1)) < (x.y1 - x.y0)); if (o && !trPlt(o.t)) o.t += ` (${m[1]}PLT)`; }); return { a, b, W: W0, H: H0 };
 }
 // ---- 리퍼브 확정리스트(점포에서 뽑은 종이) 사진 → 점포 · 확정번호 · 합계금액 · 합계수량 · 작업일. PLT · 출고일 · 입차 시간은 종이에 없음 ----
 function trDocRead(t) {
@@ -2226,13 +2226,13 @@ function trDocRead(t) {
 }
 async function trDoc(file, M, side) {   // 확정리스트가 아니면 null · side = 옆으로 누운 종이로 보임(b223)
   const bm = await createImageBitmap(file), [w, , w2] = await trOcr(), big = bm.width * bm.height > 1.5e6 || bm.width > bm.height * 1.15;
-  const page = async rot => { const side = rot % 180, sw = side ? bm.height : bm.width, sh = side ? bm.width : bm.height, flat = sw > sh, k = Math.min(2.5, (flat ? 2400 : 1800) / sw), W = Math.round(sw * k), H = Math.round(sh * k * (flat ? 1 : .5)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
+  const page = async (rot, fr = .35) => { const side = rot % 180, sw = side ? bm.height : bm.width, sh = side ? bm.width : bm.height, flat = sw > sh, k = Math.min(2.5, (flat ? 2400 : 1800) / sw), W = Math.round(sw * k), H = Math.round(sh * k * (flat ? 1 : fr)), c = document.createElement("canvas");   /* b227: 위쪽 머리글만(35%) — 못 찾으면 60%로 한 번 더 */ c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
     if (rot === 90) g.setTransform(0, k, -k, 0, W, 0); else if (rot === 270) g.setTransform(0, -k, k, 0, 0, sh * k); else if (rot) g.setTransform(-k, 0, 0, -k, W, sh * k); else g.setTransform(k, 0, 0, k, 0, 0); g.drawImage(bm, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     const im = g.getImageData(0, 0, W, H), d = im.data, L = new Uint8Array(W * H), I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { const i = y * W + x; L[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; s += L[i]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } }
     const put = f => { for (let i = 0; i < L.length; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f(i); g.putImageData(im, 0, 0); return new Promise(r => c.toBlob(r)); }, read = async b => (await w.recognize(b)).data.text;
     const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - 20), b = Math.min(W, x + 21), e = Math.max(0, y - 20), f = Math.min(H, y + 21), m = (I[f * (W + 1) + b] - I[e * (W + 1) + b] - I[f * (W + 1) + a] + I[e * (W + 1) + a]) / ((b - a) * (f - e)); return Math.max(0, Math.min(255, 255 - (m - L[i] - 6) * 5)); });   // 그늘 · 접힘 지우기
-    const P = await put(i => L[i]), [tb, tp] = await Promise.all([read(B), w2.recognize(P).then(r => r.data.text)]), b = trDocRead(tb); if (!b || b.page) return b; const a = trDocRead(tp) || {}; return { a, b, text: tb }; };   /* b223: 두 번 읽기 동시에 */
-  const order = side ? [270, 90, 0, 180] : [0, ...(big ? [270, 90, 180] : [])]; let q = null; for (const r of order) { const z = await page(r); if (z && !z.page) { q = z; break; } if (z && !q) q = z; }   /* b223: 누운 종이면 돌린 쪽부터 */ if (!q || q.page) return q;
+    const tb = await read(B), b = trDocRead(tb); if (!b || b.page) return b; const a = b.no && b.amt && b.qty && b.code ? b : trDocRead(await w2.recognize(await put(i => L[i])).then(r => r.data.text)) || {}; return { a, b, text: tb }; };   /* b227: 한 번에 다 읽히면 두 번째 읽기 생략 */   /* b223: 두 번 읽기 동시에 */
+  const order = side ? [270, 90, 0, 180] : [0, ...(big ? [270, 90, 180] : [])]; let q = null; for (const r of order) { let z = await page(r); if (!z && r === order[0]) z = await page(r, .6); if (z && !z.page) { q = z; break; } if (z && !q) q = z; }   /* b223: 누운 종이면 돌린 쪽부터 */ if (!q || q.page) return q;
   // 두 번 읽은 값이 다르면 비워 둠
   const { a, b } = q, notes = [], two = (k, w, f, z) => { if (a[k] && b[k] && a[k] !== b[k]) { notes.push(`리스트 ${w}이 흐림: ${f(b[k])} / ${f(a[k])} — 보고 넣기`); return z; } return b[k] || a[k] || z; }, S0 = v => v;
   let no = two("no", "확정번호", S0, ""); const amt = two("amt", "금액", v => won(v) + "원", 0), qty = two("qty", "수량", S0, 0), n = no.match(TR_NO), code = b.code || a.code || "", st = c => M.stores.find(x => x.code === c);
@@ -2373,6 +2373,7 @@ async function trCfXlsx(G, M, ym, act) {
   return trZip(F);
 }
 function viewTraders(v) {
+  if (!TR.warm) { TR.warm = 1; setTimeout(() => trOcr().catch(() => { TR.warm = 0; }), 400); }   /* b227: 탭 열 때 읽기 도구 미리 띄움 */
   const M = trGet("master", null) || TR_BASE, R = trGet("rows", []), keep = () => trPut("rows", R), re = () => { const y = scrollY; viewTraders(v); scrollTo(0, y); };
   const past = R.filter(r => !r.fin && r.day && r.day < today()), C = M ? R.map(r => trCheck(r, M, R)) : [], act = r => !r.off && !r.fin, wp = R.filter(r => act(r) && !r.paid), wg = R.filter(r => act(r) && !r.sent && !r.extra), pay = wp.filter(r => !C[R.indexOf(r)].pay.length), go = wg.filter(r => !C[R.indexOf(r)].go.length), sum = pay.reduce((a, r) => a + r.amt, 0), vis = R.filter(r => !r.fin).length, H = M ? trGet("hist", []) : [];
   const LG = trLogSync(R), codeOf = n => (M.stores.find(s => s.name === n) || {}).code || "", WK = TR.wk ||= trWeek(today());
@@ -7739,6 +7740,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 227, who: ["admin"], t: "트레이더스 사진 읽기 더 빠르게 — 도구 미리 띄움 · 머리글만 읽음 · 동시에 읽기" },
   { b: 226, who: ["admin"], t: "트레이더스: 이미 끝나 숨은 건도 사진 넣으면 표에 다시 보임(체크 풀림)" },
   { b: 225, who: ["admin"], t: "트레이더스: 읽은 사진은 모두 표에 줄로 — 이미 낸 건은 체크만 풀어 둠" },
   { b: 224, who: ["admin"], t: "트레이더스: 도착지 = 킹콩 매장명 + 주소 · 사진마다 읽은 결과 표시" },
