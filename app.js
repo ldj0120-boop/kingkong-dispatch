@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "234";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "235";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2629,7 +2629,7 @@ function cbKind(d) {
   if (d.type === "coupang" && coldOf(d)) return "쿠팡 신선(냉장·냉동)";
   return TYPES[d.type]?.short || d.type || "(미기재)";
 }
-const CB_DIM = [["day", "일별"], ["week", "주별"], ["month", "월별"], ["item", "건별"], ["store", "매장별"], ["lane", "구간별"], ["type", "유형별"], ["from", "상차지별"], ["ton", "톤수별"], ["extra", "추가운임별"], ["driver", "기사별"]];
+const CB_DIM = [["day", "일별"], ["week", "주별"], ["month", "월별"], ["item", "건별"], ["store", "매장별"], ["lane", "구간별"], ["type", "유형별"], ["from", "상차지별"], ["ton", "톤수별"], ["extra", "추가운임별"], ["driver", "기사별"], ["rate", "단가 기록"]];   // b235: 단가 기록 = 본사 · 센터 화면에만(매장 · 더한물류 화면엔 이 표가 없음)
 const CB_EXTRA = { wait: "대기료", via: "경유비", etc: "기타 추가(수작업 · 야간 등)", none: "추가 없음" };
 const monStart = s => { const d = new Date(s + "T00:00:00"), w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
 const cbTime = st => ["day", "week", "month"].includes(st.dim);
@@ -2655,7 +2655,21 @@ const cbTon = d => d.vehicle_ton ? +d.vehicle_ton + "톤" : "미기재";
 function cbKeyOf(st, d, dim = st.dim) {
   return dim === "day" ? d.run_date : dim === "week" ? monStart(d.run_date) : dim === "month" ? d.run_date.slice(0, 7) : dim === "store" ? (storeOf(d) || "(미기재)")
     : dim === "type" ? cbKind(d) :   /* b155: 냉장 · 냉동 차량(시트 표시) + 신선 구간 추정(❔)은 유형과 따로 */ dim === "from" ? (d.from_place || "(미기재)") : dim === "ton" ? cbTon(d)
-    : dim === "extra" ? CB_EXTRA[extraKind(d)] : dim === "driver" ? (d.driver_name || "(미배차)") : `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place}`;
+    : dim === "extra" ? CB_EXTRA[extraKind(d)] : dim === "driver" ? (d.driver_name || "(미배차)") : dim === "rate" ? `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place} · ${cbTon(d)}` : `${d.from_place} → ${d.type === "delivery" ? "고객" : d.to_place}`;
+}
+// b235: 구간 · 톤수별 기본운임 기록(달마다 중앙값) — 운행이 쌓일수록 길어짐. 취소 · 금액 없는 건 뺌
+function cbRateHtml(R) {
+  const med = a => { const x = a.slice().sort((p, q) => p - q), m = x.length >> 1; return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : null; };
+  const F = R.filter(d => d.status !== "canceled" && d.base_fare != null && d.base_fare !== "" && +d.base_fare > 0), g = {};
+  F.forEach(d => { const k = cbKeyOf({ dim: "rate" }, d); (g[k] ||= []).push(d); });
+  const ms = [...new Set(F.map(d => d.run_date.slice(0, 7)))].sort().slice(-6);
+  const rows = Object.entries(g).map(([k, L]) => { const by = ms.map(m => L.filter(d => d.run_date.startsWith(m)).map(d => +d.base_fare)), v = by.map(med), have = v.filter(x => x != null), pp = L.filter(d => +d.plt_qty > 0).map(d => +d.base_fare / +d.plt_qty);
+    return { k, n: L.length, v, by, ch: have.length > 1 ? (have[have.length - 1] / have[0] - 1) * 100 : null, last: have[have.length - 1], pp: med(pp) }; }).sort((a, b) => b.n - a.n).slice(0, 80);
+  if (!rows.length) return `<p class="muted">이 기간 금액이 들어간 운행이 없습니다</p>`;
+  return `<p class="muted" style="margin:6px 0">구간 · 톤수별 <b>기본운임 중앙값</b>(달마다) — 운행이 쌓일수록 기록이 길어집니다. 본사 · 센터 화면에만 보입니다. 위 '기간'에서 올해 · 3개월 등을 고르세요.</p>
+    <div class="tbl-wrap" style="max-height:62vh"><table class="tbl cb-tbl"><thead><tr><th>구간 · 톤</th><th class="r">건수</th>${ms.map(m => `<th class="r">${+m.slice(5)}월</th>`).join("")}<th class="r">변화</th><th class="r">PLT당</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${esc(r.k)}</td><td class="r num">${r.n}</td>${r.v.map((x, i) => `<td class="r num">${x == null ? `<span class="muted">-</span>` : won(x)}${x != null && r.by[i].length > 1 ? `<br><small class="muted">${r.by[i].length}건</small>` : ""}</td>`).join("")}<td class="r num">${r.ch == null ? "" : `<span style="color:${r.ch > 0 ? "var(--up)" : "var(--down)"}">${r.ch > 0 ? "▲" : "▼"}${Math.abs(r.ch).toFixed(0)}%</span>`}</td><td class="r num">${r.pp ? won(r.pp) : ""}</td></tr>`).join("")}
+    </tbody></table></div>`;
 }
 function cbLabel(st, k, dim = st.dim) {
   if (dim === "day") return dLabel(k);
@@ -2737,7 +2751,7 @@ function costByCard(box, X) {
     const nPer = rows.filter(r => r.k <= (st.dim === "day" ? today() : st.dim === "week" ? monStart(today()) : today().slice(0, 7))).length, avg = timeDim && live.length && nPer ? T.sum / nPer : null;
     const chip = (k, v, l) => `<button type="button" class="fchip" data-cbk="${k}" data-cbv="${v}" aria-pressed="${!st.cust && String(st[k]) === String(v)}">${l}</button>`;
     const delta = r => { if (r.prev == null || !r.n && !r.prev) return ""; if (!r.prev) return `<span class="muted">신규</span>`; const p = (r.sum / r.prev - 1) * 100; return `<span style="color:${p > 0 ? "var(--up)" : "var(--down)"}">${p > 0 ? "▲" : "▼"}${Math.abs(p).toFixed(0)}%</span>`; };
-    const first = { day: "날짜", week: "주(월~일)", month: "월", store: "매장 · 하차지", lane: "구간", type: "유형", from: "상차지", ton: "톤수", extra: "추가운임 종류", driver: "기사" }[st.dim] || "";
+    const first = { day: "날짜", week: "주(월~일)", month: "월", store: "매장 · 하차지", lane: "구간", type: "유형", from: "상차지", ton: "톤수", extra: "추가운임 종류", driver: "기사", rate: "구간 · 톤" }[st.dim] || "";
     const opt = (L, v, all, lab = x => x) => `<option value="">${all}</option>` + L.map(x => `<option value="${esc(x)}" ${x === v ? "selected" : ""}>${esc(lab(x))}</option>`).join("");
     const ITEM_MAX = 400;
     box.innerHTML = `${X.compact ? "" : `<h2 style="margin:0">물류비 — 월별 · 건별 · 조건별 · 기간별</h2>`}<p class="sub" style="margin:2px 0 0">운행일 기준 · 기본 + 추가 + 회차(부가세 별도) · 취소 건은 회차비만 · 줄을 누르면 그 건들${CB_EST_ON ? " · <span class='est'>≈ 예상</span> = 금액이 아직 없는 운행을 같은 구간 · 톤수 중앙값으로 채운 값(더한물류가 넣으면 확정으로 바뀜)" : ""}</p>
@@ -2780,11 +2794,11 @@ function costByCard(box, X) {
       <div class="tbl-wrap" style="max-height:62vh"><table class="tbl cb-tbl"><thead><tr><th>운행일</th><th>#</th><th>유형</th><th>상차 → 하차</th><th class="r">PLT</th><th>톤</th><th>기사</th><th class="r">기본</th><th class="r">추가</th><th>추가 사유</th><th class="r">회차</th><th class="r">합계</th><th>상태</th></tr></thead><tbody>
         ${items.slice(0, ITEM_MAX).map((d, i) => { const s = cbOne(d); return `<tr data-cbit="${i}" class="${d.status === "canceled" ? "cb-zero" : ""}"><td>${dLabel(d.run_date)}</td><td class="num">${d.id}</td><td>${typeTag(d.type)}</td><td>${esc(d.from_place || "")} → ${esc(d.type === "delivery" ? "고객" : d.to_place || "")}${d.via_place ? ` <span class="muted">경유 ${esc(d.via_place)}</span>` : ""}</td><td class="r num">${d.plt_qty ?? ""}</td><td>${d.vehicle_ton ?? ""}</td><td>${esc(d.driver_name || "")}</td><td class="r num">${d.status !== "canceled" && d.base_fare != null ? won(d.base_fare) : ""}</td><td class="r num">${d.status !== "canceled" && +d.extra_fare ? won(d.extra_fare) : ""}</td><td>${esc(d.extra_reason || "")}</td><td class="r num">${+d.return_fare ? won(d.return_fare) : ""}</td><td class="r num">${s == null ? (CB_EST_ON && d._est ? `<span class="est" title="${esc(d._est.why)}">≈${won(d._est.v)}</span><br><small class="muted">예상 · ${esc(d._est.why)}</small>` : '<span class="muted">미입력</span>') : `<b>${won(s)}</b>`}</td><td>${esc(STATUS[d.status] || d.status || "")}</td></tr>`; }).join("") || `<tr><td colspan="13" class="empty">조건에 맞는 운행이 없습니다</td></tr>`}
         ${items.length ? `<tr class="grand"><td colspan="4">합계 ${T.n}건</td><td class="r num">${T.plt.toLocaleString()}</td><td></td><td></td><td class="r num">${won(T.base)}</td><td class="r num">${won(T.extra)}</td><td></td><td class="r num">${won(T.ret)}</td><td class="r num"><b>${won(T.sum)}</b></td><td></td></tr>` : ""}${allRow(13)}
-      </tbody></table></div>` : `<div class="tbl-wrap" style="max-height:62vh"><table class="tbl cb-tbl"><thead><tr><th>${first}</th><th class="r">합계</th><th class="r">${timeDim ? "직전 대비" : "비중"}</th><th class="r">건수</th><th class="r">PLT</th><th class="r">PLT당</th><th class="r">건당</th><th class="r">기본</th><th class="r">추가</th><th class="r">회차</th><th class="cb-barh"></th></tr></thead><tbody>
+      </tbody></table></div>` : st.dim === "rate" ? cbRateHtml(R) : `<div class="tbl-wrap" style="max-height:62vh"><table class="tbl cb-tbl"><thead><tr><th>${first}</th><th class="r">합계</th><th class="r">${timeDim ? "직전 대비" : "비중"}</th><th class="r">건수</th><th class="r">PLT</th><th class="r">PLT당</th><th class="r">건당</th><th class="r">기본</th><th class="r">추가</th><th class="r">회차</th><th class="cb-barh"></th></tr></thead><tbody>
         ${rows.map((r, i) => `<tr data-cbi="${i}" class="${r.n ? "" : "cb-zero"}"><td>${esc(cbLabel(st, r.k))}</td><td class="r num"><b>${r.sum ? won(r.sum) : r.n ? "0" : ""}</b>${CB_EST_ON && r.nest ? `<br><small class="est" title="금액 미입력 → 예상">예상 ≈${won(r.est)} · ${r.nest}건</small>` : r.nofare ? `<br><small class="muted" title="금액 미입력">미입력 ${r.nofare}건</small>` : ""}${TA && r.n ? `<br><small class="cb-shr" title="같은 ${timeDim ? "기간" : "항목"} 전체 채널 ${won(gA[r.k] || 0)}원 중">전체의 ${shr(r.sum, gA[r.k])}</small>` : ""}</td><td class="r num">${timeDim ? delta(r) : T.sum ? (r.sum / T.sum * 100).toFixed(1) + "%" : ""}</td><td class="r num">${r.n || ""}</td><td class="r num">${r.plt ? r.plt.toLocaleString() : ""}</td><td class="r num">${r.perPlt ? won(r.perPlt) : ""}</td><td class="r num">${r.avg ? won(r.avg) : ""}</td><td class="r num">${r.base ? won(r.base) : ""}</td><td class="r num">${r.extra ? won(r.extra) : ""}</td><td class="r num">${r.ret ? won(r.ret) : ""}</td><td class="cb-bar"><i style="width:${r.sum / mx * 100}%"></i></td></tr>`).join("") || `<tr><td colspan="11" class="empty">이 기간 · 조건에 운행이 없습니다</td></tr>`}
         ${rows.length > 1 ? `<tr class="grand"><td>합계</td><td class="r num">${CB_EST_ON && T.est ? `<b>${won(T.conf)}</b><div class="cb-estsum">예상합계 ${won(T.sum)} <span>(${T.nest}건 포함)</span></div>` : `<b>${won(T.sum)}</b>`}</td><td></td><td class="r num">${T.n}</td><td class="r num">${T.plt.toLocaleString()}</td><td class="r num">${T.perPlt ? won(T.perPlt) : ""}</td><td class="r num">${T.avg ? won(T.avg) : ""}</td><td class="r num">${won(T.base)}</td><td class="r num">${won(T.extra)}</td><td class="r num">${won(T.ret)}</td><td></td></tr>` : ""}${allRow(11)}
       </tbody></table></div>`}`;
-    $$("[data-cbd]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbd; if (k !== st.dim) { st.cust = false; if (k === "month") st.months = 1; if (k === "week") st.weeks = 1; if (k === "day") st.mon = today().slice(0, 7); if (!cbTime({ dim: k })) st.per = "month"; } st.dim = k; draw(); });   /* b116: 단위를 누르면 먼저 이번 달(이번 주) — 그다음 기간 선택 */
+    $$("[data-cbd]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbd; if (k !== st.dim) { st.cust = false; if (k === "month") st.months = 1; if (k === "rate") st.per = "year"; if (k === "week") st.weeks = 1; if (k === "day") st.mon = today().slice(0, 7); if (!cbTime({ dim: k })) st.per = "month"; } st.dim = k; draw(); });   /* b116: 단위를 누르면 먼저 이번 달(이번 주) — 그다음 기간 선택 */
     $$("[data-cbk]", box).forEach(b => b.onclick = () => { const k = b.dataset.cbk; st.cust = false; st[k] = typeof st[k] === "number" ? +b.dataset.cbv : b.dataset.cbv; draw(); });
     $$("[data-cbis]", box).forEach(b => b.onclick = () => { st.isort = b.dataset.cbis; draw(); });
     $("#cb-est", box).onclick = () => { st.est = !CB_EST_ON; draw(); };
@@ -7743,6 +7757,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 235, who: ["admin", "center"], t: "접속 현황 계정별 합계(접속한 날 · 최근 14일) · 물류비 단가 기록(본사 · 센터만)" },
   { b: 234, who: ["admin"], t: "쿠팡 메일: 회신 속 데드우드 표 종류 표시 · '05/22 (금) 출고 요청' 날짜도 읽음" },
   { b: 233, who: ["admin"], t: "쿠팡 메일: 제목에 파손이 없는 FC파손 낙찰 결과도 출고 날짜 알림 · 낙찰NO 기억" },
   { b: 232, who: ["admin"], t: "쿠팡 메일: 데드우드 표(구분 · FC · PLT · 인수가 · 입금코드 · 주소)도 읽음" },
@@ -7949,7 +7964,7 @@ const accWho = a => a.kind === "staff" ? "본사 · " + whoLabel(a.who) : `${ROL
 const accLive = a => Date.now() - tms(a.last_at) < 3 * 60e3;
 const durTxt = ms => { const m = Math.max(1, Math.round(ms / 60e3)); return m < 60 ? m + "분" : Math.floor(m / 60) + "시간 " + (m % 60 ? (m % 60) + "분" : ""); };
 const hhmm = s => { const d = new Date(s); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-S.acc = { per: 1, noStaff: false, noMine: false, L: [], seen: null };
+S.acc = { per: 30, noStaff: true, noMine: false, L: [], seen: null };   // b235: 기본 = 최근 30일 · 본사 빼고(계정별 합계 보기)
 async function accTick(first) {
   let L; try { L = await Access.list(new Date(Date.now() - 31 * 864e5).toISOString()); S.acc.err = ""; } catch (e) { S.acc.err = e.message || "불러오기 실패"; if (S.tab === "access") { const v = $("#view"); if (v) viewAccess(v, true); } return; }
   S.acc.L = L; const mine = Presence.mine();
@@ -7967,7 +7982,7 @@ function viewAccess(v, quiet) {
   const L = st.L.filter(a => tms(a.last_at) >= lo && !(st.noStaff && a.kind === "staff") && !(st.noMine && mine.has(a.sess)));
   const live = L.filter(accLive);
   const g = {}; L.forEach(a => { (g[a.who] ||= []).push(a); });
-  const acc = Object.entries(g).map(([w, A]) => ({ w, A, a: A[0], n: A.length, dev: new Set(A.map(x => devOf(x.ua).t)).size, ips: [...new Set(A.map(x => x.ip).filter(Boolean))], first: A.reduce((m, x) => x.first_at < m ? x.first_at : m, A[0].first_at), last: A[0].last_at, dur: A.reduce((s, x) => s + tms(x.last_at) - tms(x.first_at) + 60e3, 0), on: A.some(accLive), me: A.every(x => mine.has(x.sess)) }))
+  const acc = Object.entries(g).map(([w, A]) => ({ w, A, a: A[0], n: A.length, dev: new Set(A.map(x => devOf(x.ua).t)).size, ips: [...new Set(A.map(x => x.ip).filter(Boolean))], first: A.reduce((m, x) => x.first_at < m ? x.first_at : m, A[0].first_at), days: new Set(A.map(x => ymd(new Date(x.first_at)))), last: A.reduce((m, x) => x.last_at > m ? x.last_at : m, A[0].last_at), dur: A.reduce((s, x) => s + tms(x.last_at) - tms(x.first_at) + 60e3, 0), on: A.some(accLive), me: A.every(x => mine.has(x.sess)) }))
     .sort((p, q) => (q.on - p.on) || q.last.localeCompare(p.last));
   const chip = (k, val, l) => `<button type="button" class="fchip" data-ak="${k}" data-av="${val}" aria-pressed="${st[k] === val}">${l}</button>`;
   const meTag = a => mine.has(a.sess) ? ` <span class="acc-me">이 기기</span>` : "";
@@ -7977,10 +7992,10 @@ function viewAccess(v, quiet) {
     <div class="card fbar"><div class="frow"><span class="flab">기간</span>${chip("per", 1, "오늘")}${chip("per", 7, "최근 7일")}${chip("per", 30, "최근 30일")}<span class="fsep"></span>
       <label class="acc-ck"><input type="checkbox" id="ac-ns" ${st.noStaff ? "checked" : ""}> 본사(관리자) 빼기</label><label class="acc-ck"><input type="checkbox" id="ac-nm" ${st.noMine ? "checked" : ""}> 이 기기(내 접속) 빼기</label></div>
       <p class="hint" style="margin:0">앱을 열어 두면 1분마다 신호가 남습니다(보기만 해도 기록). 본사 외 계정이 6시간 만에 처음 들어오면 본사 휴대폰 알림도 갑니다. <b>이 기기</b> = 지금 이 브라우저에서 연 접속(내 테스트).</p></div>
-    <div class="card"><h2>계정별</h2><div class="tbl-wrap"><table class="tbl acc-tbl"><thead><tr><th>계정</th><th class="r">접속</th><th>마지막</th><th class="r">이용 시간</th><th>기기</th><th>IP</th><th>처음</th></tr></thead><tbody>
-      ${acc.map(x => `<tr data-aw="${esc(x.w)}"><td><span class="acc-dot${x.on ? " on" : ""}"></span><b>${esc(accWho(x.a))}</b>${x.me ? ` <span class="acc-me">이 기기</span>` : ""}</td><td class="r num">${x.n}회</td><td>${hhmm(x.last)}</td><td class="r num">${durTxt(x.dur)}</td><td>${x.dev}종 · ${esc(devOf(x.a.ua).t)}</td><td>${esc(x.ips.slice(0, 3).join(", "))}${x.ips.length > 3 ? " …" : ""}</td><td>${hhmm(x.first)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">이 기간 접속 기록이 없습니다</td></tr>`}</tbody></table></div></div>
-    <div class="card"><h2>접속 기록 <small class="muted">${L.length}건 · 최신 순${st.who ? " · " + esc(accWho(g[st.who]?.[0] || { who: st.who, kind: "" })) + ` <button type="button" class="btn sm" id="ac-all">전체 보기</button>` : ""}</small></h2><div class="tbl-wrap" style="max-height:60vh"><table class="tbl acc-tbl"><thead><tr><th>계정</th><th>들어온 시각</th><th>마지막 신호</th><th class="r">머문 시간</th><th>기기</th><th>IP</th><th>보던 화면</th></tr></thead><tbody>
-      ${L.filter(a => !st.who || a.who === st.who).slice(0, 500).map(a => { const d = devOf(a.ua); return `<tr><td><span class="acc-dot${accLive(a) ? " on" : ""}"></span>${esc(accWho(a))}${meTag(a)}</td><td>${hhmm(a.first_at)}</td><td>${hhmm(a.last_at)}</td><td class="r num">${durTxt(tms(a.last_at) - tms(a.first_at) + 60e3)}</td><td>${d.mob ? "휴대폰" : "PC"} · ${esc(d.t)}</td><td>${esc(a.ip || "")}</td><td class="muted">${esc(a.page || "")}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">기록 없음</td></tr>`}</tbody></table></div></div>
+    <div class="card"><h2>계정별 합계 <small class="muted">${acc.length}곳 · 줄을 누르면 그 계정 기록만</small></h2><div class="tbl-wrap"><table class="tbl acc-tbl"><thead><tr><th>계정</th><th class="r">접속한 날</th><th class="r">접속</th><th class="r">이용 시간</th><th>마지막 접속</th><th>최근 14일</th><th>기기</th></tr></thead><tbody>
+      ${acc.map(x => `<tr data-aw="${esc(x.w)}"><td><span class="acc-dot${x.on ? " on" : ""}"></span><b>${esc(accWho(x.a))}</b>${x.me ? ` <span class="acc-me">이 기기</span>` : ""}</td><td class="r num"><b>${x.days.size}일</b><small class="muted"> / ${st.per}일</small></td><td class="r num">${x.n}회</td><td class="r num">${durTxt(x.dur)}</td><td>${hhmm(x.last)}${(() => { const g2 = Math.floor((Date.now() - tms(x.last)) / 864e5); return g2 >= 3 ? ` <b class="acc-gone">${g2}일째 없음</b>` : ""; })()}</td><td><span class="acc-14">${[...Array(14)].map((_, i) => { const d = ymd(new Date(Date.now() - (13 - i) * 864e5)); return `<i class="${x.days.has(d) ? "on" : ""}" title="${d}"></i>`; }).join("")}</span></td><td>${x.dev}종 · ${esc(devOf(x.a.ua).t)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">이 기간 접속 기록이 없습니다</td></tr>`}</tbody></table></div></div>
+    <details class="card" ${st.who ? "open" : ""}><summary><b>건별 접속 기록</b> <small class="muted">${L.length}건 · 최신 순${st.who ? " · " + esc(accWho(g[st.who]?.[0] || { who: st.who, kind: "" })) + ` <button type="button" class="btn sm" id="ac-all">전체 보기</button>` : ""}</small></summary><div class="tbl-wrap" style="max-height:60vh"><table class="tbl acc-tbl"><thead><tr><th>계정</th><th>들어온 시각</th><th>마지막 신호</th><th class="r">머문 시간</th><th>기기</th><th>IP</th><th>보던 화면</th></tr></thead><tbody>
+      ${L.filter(a => !st.who || a.who === st.who).slice(0, 500).map(a => { const d = devOf(a.ua); return `<tr><td><span class="acc-dot${accLive(a) ? " on" : ""}"></span>${esc(accWho(a))}${meTag(a)}</td><td>${hhmm(a.first_at)}</td><td>${hhmm(a.last_at)}</td><td class="r num">${durTxt(tms(a.last_at) - tms(a.first_at) + 60e3)}</td><td>${d.mob ? "휴대폰" : "PC"} · ${esc(d.t)}</td><td>${esc(a.ip || "")}</td><td class="muted">${esc(a.page || "")}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">기록 없음</td></tr>`}</tbody></table></div></details>
   </div>`;
   $$("[data-ak]", v).forEach(b => b.onclick = () => { st[b.dataset.ak] = +b.dataset.av; viewAccess(v); });
   $("#ac-ns", v).onchange = e => { st.noStaff = e.target.checked; viewAccess(v); };
