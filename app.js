@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "222";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "223";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2192,7 +2192,15 @@ function trLines(ms, M) { const out = []; ms.forEach(m => { const base = m.date 
 // 두 가지로 손질한 그림을 따로 읽어 금액 · PLT가 서로 같을 때만 넣고, 다르면 빈칸 + 알림
 let trOcrP = null;
 const trOcr = () => trOcrP ||= (async () => { if (!window.Tesseract) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"; s.onload = ok; s.onerror = () => no(new Error("글자 읽기 도구를 받지 못했습니다(인터넷 확인)")); document.head.appendChild(s); });
-  const W = await Promise.all(["kor", "eng"].map(l => Tesseract.createWorker(l, 1))); for (const w of W) await w.setParameters({ tessedit_pageseg_mode: "6" }); return W; })().catch(e => { trOcrP = null; throw e; });
+  const W = await Promise.all(["kor", "eng", "kor"].map(l => Tesseract.createWorker(l, 1)));   /* b223: 한글 읽기 2개 — 두 번 읽기를 동시에 */ for (const w of W) await w.setParameters({ tessedit_pageseg_mode: "6" }); return W; })().catch(e => { trOcrP = null; throw e; });
+// b223: 글자 읽기 전에 그림만 보고 빨리 가름 — 카톡 캡처(하늘색 바탕 · 노란 말풍선 · 어두운 화면)인지, 종이가 옆으로 누웠는지(줄 방향)
+function trLook(bm) {
+  const s = 300 / Math.max(bm.width, bm.height), w = Math.max(1, Math.round(bm.width * s)), h = Math.max(1, Math.round(bm.height * s)), c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bm, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data, n = w * h, L = new Float32Array(n); let y = 0, bl = 0, m = 0; for (let i = 0; i < n; i++) { const r = d[i * 4], G = d[i * 4 + 1], b = d[i * 4 + 2]; L[i] = (r * 3 + G * 6 + b) / 10; m += L[i]; if (r > 235 && G > 205 && b < 90) y++; if (Math.abs(r - 178) < 22 && Math.abs(G - 199) < 20 && Math.abs(b - 218) < 20) bl++; }
+  m /= n; const R = new Float32Array(h), C = new Float32Array(w); for (let i = 0; i < n; i++) if (L[i] < m * .7) { R[(i / w) | 0]++; C[i % w]++; }
+  const fl = A => { let t = 0, s2 = 0; for (let i = 0; i < A.length; i++) { s2 += A[i]; if (i) t += Math.abs(A[i] - A[i - 1]); } return A.length > 1 && s2 ? t / (A.length - 1) / (s2 / A.length) : 0; };
+  const kakao = y / n > .004 || bl / n > .15 || m < 70; return { kakao, side: !kakao && fl(C) > fl(R) * 1.25 };
+}
 async function trShot(file) {
   const bm = await createImageBitmap(file), W0 = bm.width, H0 = bm.height; if (H0 > 6000) throw new Error("캡처가 너무 깁니다. 나눠서 넣어 주세요");
   const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, c0 = mk(W0, H0), g0 = c0.getContext("2d", { willReadFrequently: true }); g0.drawImage(bm, 0, 0); const px = g0.getImageData(0, 0, W0, H0).data;
@@ -2203,10 +2211,10 @@ async function trShot(file) {
   const dark = sum / L.length < 90, A = await put(i => dark ? 255 - L[i] : L[i]);
   const I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { s += L[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } } const R = Math.round(14 * Math.min(k, 3));
   const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - R), b = Math.min(W, x + R + 1), c = Math.max(0, y - R), e = Math.min(H, y + R + 1), m = (I[e * (W + 1) + b] - I[c * (W + 1) + b] - I[e * (W + 1) + a] + I[c * (W + 1) + a]) / ((b - a) * (e - c)), v = (dark ? L[i] - m : m - L[i]); return Math.max(0, Math.min(255, 255 - (v - 6) * 5)); });
-  const [w, en] = await trOcr(), run = async (b, z) => ((await (z || w).recognize(b))).data.lines.map(l => ({ t: l.text.trim(), x0: l.bbox.x0 / k, x1: l.bbox.x1 / k, y0: l.bbox.y0 / k, y1: l.bbox.y1 / k })).filter(l => l.t);
+  const [w, en, w2] = await trOcr(), run = async (b, z) => ((await (z || w).recognize(b))).data.lines.map(l => ({ t: l.text.trim(), x0: l.bbox.x0 / k, x1: l.bbox.x1 / k, y0: l.bbox.y0 / k, y1: l.bbox.y1 / k })).filter(l => l.t);
   // 글자 둘레 바탕색: 노랑 = 우리쪽 · 흰색(어두운 화면은 진회색) = 상대 말풍선 · 그 밖 = 방 이름/보낸 사람/날짜
   const kind = l => { const n = { y: 0, w: 0, o: 0 }; for (let y = l.y0 - 1; y <= l.y1 + 1; y += 2) for (let x = l.x0; x < l.x1; x += 2) { const i = (Math.min(H0 - 1, Math.max(0, Math.round(y))) * W0 + Math.min(W0 - 1, Math.round(x))) * 4, r = px[i], g = px[i + 1], b = px[i + 2]; if (r > 225 && g > 200 && b < 130) n.y++; else if (r > 246 && g > 246 && b > 246 || dark && Math.abs(r - b) < 6 && r > 40 && r < 72) n.w++; else n.o++; } const t = n.y + n.w + n.o; return n.y / t > .35 ? "y" : n.w / t > .35 ? "w" : "o"; };
-  const a = await run(A), b = await run(B); [a, b].forEach(q => q.forEach(l => { l.k = kind(l); }));
+  const [a, b] = await Promise.all([run(A), run(B, w2)]); [a, b].forEach(q => q.forEach(l => { l.k = kind(l); }));
   // 한글 읽기는 'PLT'를 숫자로 잘못 읽음 → 같은 줄을 영문 읽기로 한 번 더 봐서 'N PLT'만 보탬
   for (const [q, p] of [[a, A], [b, B]]) (await run(p, en)).forEach(l => { const m = l.t.match(/(?<![\d.,])(\d{1,2})\s*p[l1i|][t7]/i), o = m && q.find(x => x.k !== "o" && Math.abs((x.y0 + x.y1) - (l.y0 + l.y1)) < (x.y1 - x.y0)); if (o && !trPlt(o.t)) o.t += ` (${m[1]}PLT)`; }); return { a, b, W: W0, H: H0 };
 }
@@ -2216,15 +2224,15 @@ function trDocRead(t) {
   const no = (x.replace(/(\d) (?=\d)/g, "$1").match(TR_NO) || [""])[0], am = x.match(/합계\s*금액\s*[:：;.]?\s*(\d{1,3}(?:\s?[,.]\s?\d{3})+|\d{4,9})/), q = x.match(/합계\s*수량\s*[:：;.]?\s*(\d{1,3}(?:,\d{3})+|\d{1,5})/), d = x.match(/(20\d{2})\s*[.,]\s*(\d{1,2})\s*[.,]\s*(\d{1,2})\s*\//), c = x.match(/점\s*[_\s]*포\s*[:：;.]?\s*(20\d{2})/);
   return { no, amt: am ? trNum(am[1]) : 0, qty: q ? trNum(q[1]) : 0, day: d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "", code: c ? c[1] : "", hit };
 }
-async function trDoc(file, M) {   // 확정리스트가 아니면 null
-  const bm = await createImageBitmap(file), [w] = await trOcr(), big = bm.width * bm.height > 1.5e6 || bm.width > bm.height * 1.15;
+async function trDoc(file, M, side) {   // 확정리스트가 아니면 null · side = 옆으로 누운 종이로 보임(b223)
+  const bm = await createImageBitmap(file), [w, , w2] = await trOcr(), big = bm.width * bm.height > 1.5e6 || bm.width > bm.height * 1.15;
   const page = async rot => { const side = rot % 180, sw = side ? bm.height : bm.width, sh = side ? bm.width : bm.height, flat = sw > sh, k = Math.min(2.5, (flat ? 2400 : 1800) / sw), W = Math.round(sw * k), H = Math.round(sh * k * (flat ? 1 : .5)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
     if (rot === 90) g.setTransform(0, k, -k, 0, W, 0); else if (rot === 270) g.setTransform(0, -k, k, 0, 0, sh * k); else if (rot) g.setTransform(-k, 0, 0, -k, W, sh * k); else g.setTransform(k, 0, 0, k, 0, 0); g.drawImage(bm, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     const im = g.getImageData(0, 0, W, H), d = im.data, L = new Uint8Array(W * H), I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { const i = y * W + x; L[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; s += L[i]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } }
     const put = f => { for (let i = 0; i < L.length; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f(i); g.putImageData(im, 0, 0); return new Promise(r => c.toBlob(r)); }, read = async b => (await w.recognize(b)).data.text;
     const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - 20), b = Math.min(W, x + 21), e = Math.max(0, y - 20), f = Math.min(H, y + 21), m = (I[f * (W + 1) + b] - I[e * (W + 1) + b] - I[f * (W + 1) + a] + I[e * (W + 1) + a]) / ((b - a) * (f - e)); return Math.max(0, Math.min(255, 255 - (m - L[i] - 6) * 5)); });   // 그늘 · 접힘 지우기
-    const tb = await read(B), b = trDocRead(tb); if (!b || b.page) return b; const a = trDocRead(await read(await put(i => L[i]))) || {}; return { a, b, text: tb }; };
-  let q = await page(0); if ((!q || q.page) && big) for (const r of [270, 90, 180]) { const z = await page(r); if (z && !z.page) { q = z; break; } } if (!q || q.page) return q;
+    const P = await put(i => L[i]), [tb, tp] = await Promise.all([read(B), w2.recognize(P).then(r => r.data.text)]), b = trDocRead(tb); if (!b || b.page) return b; const a = trDocRead(tp) || {}; return { a, b, text: tb }; };   /* b223: 두 번 읽기 동시에 */
+  const order = side ? [270, 90, 0, 180] : [0, ...(big ? [270, 90, 180] : [])]; let q = null; for (const r of order) { const z = await page(r); if (z && !z.page) { q = z; break; } if (z && !q) q = z; }   /* b223: 누운 종이면 돌린 쪽부터 */ if (!q || q.page) return q;
   // 두 번 읽은 값이 다르면 비워 둠
   const { a, b } = q, notes = [], two = (k, w, f, z) => { if (a[k] && b[k] && a[k] !== b[k]) { notes.push(`리스트 ${w}이 흐림: ${f(b[k])} / ${f(a[k])} — 보고 넣기`); return z; } return b[k] || a[k] || z; }, S0 = v => v;
   let no = two("no", "확정번호", S0, ""); const amt = two("amt", "금액", v => won(v) + "원", 0), qty = two("qty", "수량", S0, 0), n = no.match(TR_NO), code = b.code || a.code || "", st = c => M.stores.find(x => x.code === c);
@@ -2417,8 +2425,8 @@ function viewTraders(v) {
     if (ch) r.notes = [...(r.notes || []).filter(t => !/^리퍼브 확정리스트|^캡처 금액/.test(t)), ...N]; z[ch ? "u" : "d"] = 1; return z; };
   const files = async F => { F = [...F]; for (const f of F.filter(x => /\.xlsx$/i.test(x.name))) { let L = null; try { L = await trReadCf(await f.arrayBuffer(), M); } catch (e) { toast("엑셀을 읽지 못했습니다: " + e.message); return; } if (!L) continue; const G = trGet("log", []); let k = 0; L.forEach(e => { if (trLogAdd(G, e)) k++; }); G.forEach(e => { const r = e.id && R.find(x => x.id === e.id); if (r && e.no) r.no = e.no; }); trPut("log", G); keep(); if (L.length) { const z = L.filter(e => e.no).pop() || L[L.length - 1]; TR.wk = { ym: z.ym, n: z.n }; } toast(L.length ? `확정번호 양식 ${L.length}줄 읽음 · ${k}건 반영` : "양식에 적힌 건이 없습니다"); F = F.filter(x => x !== f); if (!F.length) return live(); } const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
     const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); for (const f of tx.slice()) { const x = await f.text(); if ((x.match(/\[차주정보\]/g) || []).length > 20) { tx.splice(tx.indexOf(f), 1); err.push("이 파일은 더한 · 태성 배차방 대화입니다 — [쿠팡] 쪽에 넣어 주세요"); } } if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
-    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), tall = bm.height > bm.width * 1.6 && !(/jpe?g/.test(im[i].type) && bm.width * bm.height > 2.5e6), D = async () => { const e = await trDoc(im[i], M); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text }); plus(doc(e)); return true; };
-      if (!tall && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (tall && !E.length && await D()) continue; (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
+    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), look = trLook(bm), D = async () => { const e = await trDoc(im[i], M, look.side); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text }); plus(doc(e)); return true; };
+      if (!look.kakao && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (look.kakao && !E.length && await D()) continue;   /* b223: 그림 보고 먼저 고름 — 카톡이면 카톡 읽기, 아니면 확정리스트부터 */ (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
     if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
   TR.files = files; if (!TR.pasteOn) { TR.pasteOn = true; document.addEventListener("paste", e => { if (S.tab !== "traders" || e.defaultPrevented || !e.clipboardData) return; const f = [...e.clipboardData.files].filter(x => /^image\//.test(x.type)); if (f.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); TR.files(f); } }); }
   $("#tr-text", v).oninput = e => { TR.text = e.target.value; };
@@ -7730,6 +7738,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 223, who: ["admin"], t: "트레이더스 사진 읽기 빨라짐 — 카톡/종이 먼저 가르고 두 번 읽기 동시에" },
   { b: 222, who: ["admin"], t: "[출고통보 › 쿠팡] 쿠팡 메일에 그림으로 붙은 출고표(FC · HUB · PLT · 주소 · Phone)도 읽음 — 출고일 · 입금코드는 메일 글에서 찾아 붙임. 표 캡처만 넣어도 됨" },
   { b: 222, who: ["admin"], t: "[출고통보 › 트레이더스] 거꾸로 찍힌 확정리스트 사진도 읽음" },
   { b: 221, who: ["admin"], t: "트레이더스: 세로로 긴 확정리스트 사진이 카톡으로 잘못 읽혀 멈추던 것 고침" },
