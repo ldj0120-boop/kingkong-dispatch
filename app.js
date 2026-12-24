@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "219";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "220";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2158,13 +2158,13 @@ function trDocRead(t) {
 }
 async function trDoc(file, M) {   // 확정리스트가 아니면 null
   const bm = await createImageBitmap(file), [w] = await trOcr(), big = bm.width * bm.height > 1.5e6, wide = bm.width > bm.height * 1.15;
-  const page = async rot => { const sw = rot ? bm.height : bm.width, sh = rot ? bm.width : bm.height, k = Math.min(2.5, 1800 / sw), W = Math.round(sw * k), H = Math.round(sh * k * .5), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
+  const page = async rot => { const sw = rot ? bm.height : bm.width, sh = rot ? bm.width : bm.height, k = Math.min(2.5, 1800 / sw), W = Math.round(sw * k), H = Math.round(sh * k * (rot ? .65 : .5)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
     if (rot === 90) g.setTransform(0, k, -k, 0, W, 0); else if (rot === 270) g.setTransform(0, -k, k, 0, 0, sh * k); else g.setTransform(k, 0, 0, k, 0, 0); g.drawImage(bm, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     const im = g.getImageData(0, 0, W, H), d = im.data, L = new Uint8Array(W * H), I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { const i = y * W + x; L[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; s += L[i]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } }
     const put = f => { for (let i = 0; i < L.length; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f(i); g.putImageData(im, 0, 0); return new Promise(r => c.toBlob(r)); }, read = async b => (await w.recognize(b)).data.text;
     const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - 20), b = Math.min(W, x + 21), e = Math.max(0, y - 20), f = Math.min(H, y + 21), m = (I[f * (W + 1) + b] - I[e * (W + 1) + b] - I[f * (W + 1) + a] + I[e * (W + 1) + a]) / ((b - a) * (f - e)); return Math.max(0, Math.min(255, 255 - (m - L[i] - 6) * 5)); });   // 그늘 · 접힘 지우기
     const tb = await read(B), b = trDocRead(tb); if (!b || b.page) return b; const a = trDocRead(await read(await put(i => L[i]))) || {}; return { a, b, text: tb }; };
-  let q = await page(0); if ((!q || q.page) && big && wide) for (const r of [90, 270]) { const z = await page(r); if (z && !z.page) { q = z; break; } } if (!q || q.page) return q;
+  let q = await page(0); if ((!q || q.page) && big) for (const r of wide ? [90, 270] : [270, 90]) /* b220: 세로 사진에 옆으로 누운 종이도 돌려 봄 */ { const z = await page(r); if (z && !z.page) { q = z; break; } } if (!q || q.page) return q;
   // 두 번 읽은 값이 다르면 비워 둠
   const { a, b } = q, notes = [], two = (k, w, f, z) => { if (a[k] && b[k] && a[k] !== b[k]) { notes.push(`리스트 ${w}이 흐림: ${f(b[k])} / ${f(a[k])} — 보고 넣기`); return z; } return b[k] || a[k] || z; }, S0 = v => v;
   let no = two("no", "확정번호", S0, ""); const amt = two("amt", "금액", v => won(v) + "원", 0), qty = two("qty", "수량", S0, 0), n = no.match(TR_NO), code = b.code || a.code || "", st = c => M.stores.find(x => x.code === c);
@@ -7670,6 +7670,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 220, who: ["admin"], t: "트레이더스: 옆으로 누운 확정리스트 사진도 돌려서 읽음" },
   { b: 219, who: ["admin"], t: "[출고통보 › 트레이더스] 확정번호 공유 양식이 비어 나오던 것 고침 — 확정번호가 있으면 지출결의서를 내기 전에도 바로 들어감" },
   { b: 218, who: ["admin"], t: "[출고통보 › 트레이더스] 리퍼브 확정리스트 종이 사진도 읽음 — 점포 · 확정번호 · 합계금액으로 지출결의서, PLT 를 채우면 더한물류 배차 요청" },
   { b: 217, who: ["admin"], t: "[출고통보 › 쿠팡] 센터 주소록에 유형별 목차(센터 수 · 주소 없음 · 번호 없음) · 순번" },
