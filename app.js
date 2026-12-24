@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "229";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "230";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2443,7 +2443,7 @@ function viewTraders(v) {
   const pb = $("#tr-past", v); if (pb) pb.onclick = () => { const old = past.map(r => r.id); past.forEach(r => { r.fin = today(); }); keep(); re(); actionToast(`지난 ${old.length}건을 치웠습니다(확정번호 목록에는 남음)`, "되돌리기", () => { const A = trGet("rows", []); A.forEach(r => { if (old.includes(r.id)) r.fin = ""; }); trPut("rows", A); if (S.tab === "traders") viewTraders($("#view")); }); };
   $$("[data-tp]", v).forEach(i => i.onchange = () => { const r = R.find(x => x.id === i.dataset.tp); if (!r) return; r.plt = +i.value.replace(/[^\d]/g, "") || 0; r.notes = (r.notes || []).filter(n => !/PLT가/.test(n)); keep(); re(); });
   $("#tr-add", v).onclick = () => { add({}); keep(); re(); };
-  $("#tr-clear", v).onclick = () => { if (!confirm("표를 모두 지울까요?")) return; const old = JSON.stringify(R); trPut("rows", R.filter(r => r.fin)); (TR.shots || []).forEach(x => URL.revokeObjectURL(x.url)); TR.shots = []; re(); actionToast("모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); if (S.tab === "traders") viewTraders($("#view")); }); };
+  $("#tr-clear", v).onclick = () => { const old = JSON.stringify(R), oldLg = JSON.stringify(trGet("log", [])); R.length = 0; trPut("rows", []); trPut("log", []); (TR.shots || []).forEach(x => URL.revokeObjectURL(x.url)); TR.shots = []; re(); actionToast("표 · 확정번호 목록을 모두 지웠습니다", "되돌리기", () => { trPut("rows", JSON.parse(old)); trPut("log", JSON.parse(oldLg)); if (S.tab === "traders") viewTraders($("#view")); }); };   /* b230: 묻지 않고 전부 지움(확정번호 목록 포함) · 되돌리기 가능 */
   $$("[data-r]", v).forEach(tr => { const r = R[+tr.dataset.r]; const rd = $("[data-redo]", tr); if (rd) rd.onclick = () => { if (!confirm(`${r.store} ${r.no || won(r.amt) + "원"}은(는) 이미 지출결의서에 넣었습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); trKeys(r).forEach(k => delete dn[k]); trPut("done", dn); re(); };
     const rp = $("[data-rp]", tr); if (rp) rp.onclick = () => { if (!confirm(`${r.store}은(는) 대화방에 입금확인증이 올라와 있습니다. 두 번 송금되지 않게 확인하셨나요?`)) return; const dn = trGet("done", {}); trKeys(r).forEach(k => delete dn[k]); trPut("done", dn); r.paid = ""; r.byChat = false; r.keepPay = true; keep(); re(); };
     $("[data-del]", tr).onclick = () => { R.splice(+tr.dataset.r, 1); keep(); re(); };
@@ -7743,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 230, who: ["admin"], t: "트레이더스: 전체 삭제 = 표 · 확정번호 목록 바로 지움(되돌리기 가능)" },
   { b: 229, who: ["admin"], t: "쿠팡 메일: 출고 0건이면 왜 그런지 한 줄로 보여 줌" },
   { b: 228, who: ["admin"], t: "트레이더스: 입차 시간 버튼 늘림(10~15시) · 모두 같은 시간 한 번에" },
   { b: 227, who: ["admin"], t: "트레이더스 사진 읽기 더 빠르게 — 도구 미리 띄움 · 머리글만 읽음 · 동시에 읽기" },
