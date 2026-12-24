@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "220";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "221";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2358,7 +2358,7 @@ function viewTraders(v) {
   const files = async F => { F = [...F]; for (const f of F.filter(x => /\.xlsx$/i.test(x.name))) { let L = null; try { L = await trReadCf(await f.arrayBuffer(), M); } catch (e) { toast("엑셀을 읽지 못했습니다: " + e.message); return; } if (!L) continue; const G = trGet("log", []); let k = 0; L.forEach(e => { if (trLogAdd(G, e)) k++; }); G.forEach(e => { const r = e.id && R.find(x => x.id === e.id); if (r && e.no) r.no = e.no; }); trPut("log", G); keep(); if (L.length) { const z = L.filter(e => e.no).pop() || L[L.length - 1]; TR.wk = { ym: z.ym, n: z.n }; } toast(L.length ? `확정번호 양식 ${L.length}줄 읽음 · ${k}건 반영` : "양식에 적힌 건이 없습니다"); F = F.filter(x => x !== f); if (!F.length) return live(); } const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
     const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); for (const f of tx.slice()) { const x = await f.text(); if ((x.match(/\[차주정보\]/g) || []).length > 20) { tx.splice(tx.indexOf(f), 1); err.push("이 파일은 더한 · 태성 배차방 대화입니다 — [쿠팡] 쪽에 넣어 주세요"); } } if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
     for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), tall = bm.height > bm.width * 1.6, D = async () => { const e = await trDoc(im[i], M); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text }); plus(doc(e)); return true; };
-      if (!tall && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (tall && !E.length && !(E.closed || []).length && !(E.nos || []).length && await D()) continue; (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
+      if (!tall && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (tall && !E.length && await D()) continue; /* b221: 카톡에서 읽은 줄이 없으면 확정리스트로 다시 봄(옆으로 누운 종이 사진) */ (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
     if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
   TR.files = files; if (!TR.pasteOn) { TR.pasteOn = true; document.addEventListener("paste", e => { if (S.tab !== "traders" || e.defaultPrevented || !e.clipboardData) return; const f = [...e.clipboardData.files].filter(x => /^image\//.test(x.type)); if (f.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); TR.files(f); } }); }
   $("#tr-text", v).oninput = e => { TR.text = e.target.value; };
@@ -7670,6 +7670,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 221, who: ["admin"], t: "트레이더스: 세로로 긴 확정리스트 사진이 카톡으로 잘못 읽혀 멈추던 것 고침" },
   { b: 220, who: ["admin"], t: "트레이더스: 옆으로 누운 확정리스트 사진도 돌려서 읽음" },
   { b: 219, who: ["admin"], t: "[출고통보 › 트레이더스] 확정번호 공유 양식이 비어 나오던 것 고침 — 확정번호가 있으면 지출결의서를 내기 전에도 바로 들어감" },
   { b: 218, who: ["admin"], t: "[출고통보 › 트레이더스] 리퍼브 확정리스트 종이 사진도 읽음 — 점포 · 확정번호 · 합계금액으로 지출결의서, PLT 를 채우면 더한물류 배차 요청" },
