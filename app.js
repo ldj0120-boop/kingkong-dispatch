@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "233";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "234";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1717,7 +1717,7 @@ function nmParse(text, subj, at0, from, tbl) {   // 메일 한 통 → { segs: [
     if (!own && /배차 ?취소|출고 ?불가(?!합니다 ?No)/.test(s) && !g.rows.length) { const b = s.split(/보낸 사람|감사합니다/)[i ? 1 : 0] || s, L = [...b.matchAll(/(?:\((\d{5,7})\)_?)?\b([A-Z]{3}\d{1,3})\b/g)]; [...new Map(L.map(m => [m[2] + (m[1] || ""), m])).values()].forEach(m => /ellie|yeghil/.test(m[0]) || g.off.push({ fc: m[2], num: m[1] || "", th, text: (b.match(/[^.]*(?:불가|취소)[^.]*/) || [""])[0].trim().slice(0, 90) })); }
     for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) (AF[A-Z0-9]{8}) (?=킹콩)/g)) g.code[m[1]] = m[2];
     // 낙찰 결과 메일의 '*10/20 입금 및 오전 11:00 출고 요청': 센터별 PLT 는 아직 없지만 출고 날짜는 정해짐
-    const wd = s.match(/(\d{1,2})\/(\d{1,2})\s*입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요청/), wDay = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", wSlot = wd ? [wd[5], wd[6]].filter(Boolean).join(" ") : "";
+    const wd = s.match(/(\d{1,2})\/(\d{1,2})\s*(?:\([월화수목금토일]\))?\s*(?:입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요[청쳥]/),   /* b234: '05/22 (금) 오전 11:00 출고 요쳥' 꼴도 */ wDay = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", wSlot = wd ? [wd[5], wd[6]].filter(Boolean).join(" ") : "";
     if (/입금코드/.test(s)) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; if (g.cat || /EOS|임박/i.test(title + s.slice(0, 300)) || /^AF[B-Z]/.test(m[3])) g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" "), day: wDay, slot: wSlot }); }
     if (/입찰 결과/.test(s)) for (const m of s.matchAll(/\b([A-Z]) (AF[A-Z0-9]{8}) [\d,]{5,} [\d,]{5,}/g)) { g.no[m[2]] ||= m[1]; g.wait.push({ code: m[2], what: "임박 " + m[1] }); }
     if (!g.rows.some(r => r.eos) && /주소/.test(s) && /Phone|연락처|담당자/i.test(s)) for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) ([가-힣][^|]{6,90}?) (0?1\d-\d{3,4}-\d{4})/g)) if (!/주식회사|A[FS][A-Z0-9]{8}|\d{4}-\d{2}-\d{2}/.test(m[2])) g.tels.push({ fc: fcKo(m[1]), addr: m[2].trim(), tel: m[3].replace(/^1/, "01") });
@@ -1729,11 +1729,11 @@ function nmParse(text, subj, at0, from, tbl) {   // 메일 한 통 → { segs: [
     out.push(g);
   });
   if (tbl) nmPicRows(P, out, tbl, th0, all); { const hd = new Set(out.flatMap(g => g.hold || [])); if (hd.size) out.forEach(g => g.rows.forEach(r => { if (hd.has(r.fc)) { r.hold = 1; } })); }
-  const h = tbl && out.find(g => g.rows.some(r => r.img)) || out[0] || { rows: [], off: [], wait: [] }, r = h.rows[0];
+  const h = tbl && out.find(g => g.rows.some(r => r.img)) || (out[0] && !out[0].rows.length && out.find(g => g.rows.some(r => r.eos))) || out[0] || { rows: [], off: [], wait: [] }, r = h.rows[0];   /* b234: 회신 위에 표가 인용돼 있어도 종류는 표 기준 */
   // 표가 없는 안내 글(출고 가능 여부 · 연락처 · 화재 홀딩 · 메일 오류 …)은 사람이 볼 것으로
   const t0 = (P[0] || "").replace(/\s+/g, " ").split(/감사합니다|길영은|From:|ZjQ/)[0].replace(/^.*?안녕하세요[.,]?\s*/, "").trim(), ask = /가능\s*(?:여부|일정|하신)|O ?\/ ?X/.test(t0 + title) && /출고/.test(t0 + title) && /회신|확인/.test(t0);
   const say = !fresh && !h.rows.length && !h.wait.length && (!from || /coupang/i.test(from)) && !/DG 물량 처리|판매 경로|의견|계약|입금확인증 회신|e-Auction/i.test(title) && t0.length < 1500 && /배차|상차|출고|입차|연락처/.test(t0) && (ask || h.off.length || /[A-Z]{3}\d{1,3}/.test(t0) || /오류|홀딩|취소|연휴|휴무|중단|입차하지/.test(t0)) && !/^쿠팡 담당자입니다 리퀴/.test(t0) ? { text: t0.slice(0, 160), ask } : null;
-  return { segs: out, say, kind: r ? r.img ? "출고표(그림) — PLT · 주소 · 번호" : r.eos ? "임박 출고일정(주소 · 담당자 표)" : r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : tbl && out.some(g => g.pic) ? "센터 연락처 표(그림)" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : say ? say.ask ? "출고 가능 여부 묻는 메일" : "확인할 안내" : "배차와 무관" };
+  return { segs: out, say, kind: r ? r.img ? "출고표(그림) — PLT · 주소 · 번호" : r.eos ? (h.cat ? `${h.cat} 출고표(주소 · 담당자 표)` : "임박 출고일정(주소 · 담당자 표)") : r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : tbl && out.some(g => g.pic) ? "센터 연락처 표(그림)" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : say ? say.ask ? "출고 가능 여부 묻는 메일" : "확인할 안내" : "배차와 무관" };
 }
 // 그림 표 → 그 그림이 붙은 메일 토막에: PLT 칸이 있으면 출고 줄, 없으면 센터 주소 · 번호만
 function nmPicRows(P, out, tbl, th0, all) {
@@ -7743,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 234, who: ["admin"], t: "쿠팡 메일: 회신 속 데드우드 표 종류 표시 · '05/22 (금) 출고 요청' 날짜도 읽음" },
   { b: 233, who: ["admin"], t: "쿠팡 메일: 제목에 파손이 없는 FC파손 낙찰 결과도 출고 날짜 알림 · 낙찰NO 기억" },
   { b: 232, who: ["admin"], t: "쿠팡 메일: 데드우드 표(구분 · FC · PLT · 인수가 · 입금코드 · 주소)도 읽음" },
   { b: 231, who: ["admin"], t: "쿠팡 메일 .mhtml: 네이버 메뉴 · 광고 그림까지 읽느라 멈춘 듯 느리던 것 고침" },
