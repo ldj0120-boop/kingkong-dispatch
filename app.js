@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "211";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "212";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -952,6 +952,885 @@ function ntFitBind(v) {
     addEventListener("pointerup", end); addEventListener("pointercancel", end); addEventListener("mouseup", end); }));
   if (!NT.rs) { NT.rs = true; let w = innerWidth, tm; addEventListener("resize", () => { if (innerWidth === w) return; w = innerWidth; clearTimeout(tm); tm = setTimeout(() => { if (S.tab === "notice") ntFit(); }, 150); }); }
 }
+// ---- b212: 킹콩 사이트에서 옮긴 출고요청서 · 배차요청서(합적) 엔진(규칙은 사용자가 정한 것: 1대 18PLT · 대형 6 · 수원 · 경안 9 · 시흥3 단독 · 고양3 ↔ 인천49 …)
+const KT = (() => {
+const FI_FC_NAME_EXTRA = {};
+const FI_STORE_GEO = {
+  "경안점":[37.41,127.26],"남양주점":[37.64,127.21],"기흥점":[37.27,127.11],"김포점":[37.62,126.72],"대소점":[36.98,127.49],
+  "수원점":[37.27,127.01],"아산점":[36.79,127.00],"안중점":[36.99,126.93],"양주점":[37.79,127.05],"원주점":[37.34,127.92],
+  "이천점":[37.27,127.44],"인천점":[37.45,126.70],"천안점":[36.81,127.15],"청주점":[36.64,127.49],"충주점":[36.99,127.93],
+  "평택점":[36.99,127.09],"김해점":[35.23,128.88],"동김해점":[35.24,128.91],"용인점":[37.23,127.20],"동탄점":[37.20,127.07],"진천센터":[36.86,127.44]
+};
+const fiCenterName = fc => String(fc || "").trim(), escHtml = esc;
+const FI_ORDER_TYPE = ["XLS","XLG","XLD","XLB","XLE","XLA","XLC","XLK","XLW"];
+const FI_ORDER_FC = [/여주|YEO/i, /시흥|SIH/i, /고양|GOY/i, /경산|GYS/i, /인천|INC/i];
+function fiOrderRows(rows){
+  const tk = r=>{ const i = FI_ORDER_TYPE.indexOf(String(r.type||"").toUpperCase()); return i<0 ? 99 : i; };
+  const fk = r=>{ if(r.type==="임박" || fiIsDw(r)) return 0; const n = String(fiCenterName(r.fc)||"")+" "+String(r.fc||""); const i = FI_ORDER_FC.findIndex(re=>re.test(n)); return i<0 ? 99 : i; };
+  const ak = r=> r.outboundAmPm==="오전" ? 0 : r.outboundAmPm==="오후" ? 1 : 2;
+  const dk = v=> String(v||"") || "9999";
+  return (rows||[]).map((r,i)=>({ r, i })).sort((a,b)=>
+    dk(a.r.outboundDate).localeCompare(dk(b.r.outboundDate)) || ak(a.r)-ak(b.r) ||
+    dk(a.r.bidDate).localeCompare(dk(b.r.bidDate)) || tk(a.r)-tk(b.r) || fk(a.r)-fk(b.r) || a.i-b.i
+  ).map(x=>x.r);
+}
+function fiIsDw(r){ return !!r && (r.type==="데드우드" || r.type==="FC파손"); }
+function fiDispWeekday(dateStr){
+  const d = new Date(dateStr+"T00:00:00"); if(isNaN(d)) return "";
+  return "일월화수목금토"[d.getDay()];
+}
+const FI_BIG_PLT_FC = /^(PYT5|GEW3|GMH\d+|평택5|금왕3|김해\d*)(센터)?$/;
+const fiIsBigPltFc = r => FI_BIG_PLT_FC.test(String(r && r.fc || "").replace(/\s+/g, ""));
+const fiLoadOf = r => { const v = /^XLS/i.test(String(r.type || "")) ? "물/탄산수" : String(r.load || ""); return !fiIsBigPltFc(r) || /대형/.test(v) ? v : v ? "대형PLT · " + v : "대형PLT"; };
+const fiTruckLoadTag = r => r && r.load ? "중량물 " + r.load : "";
+const fiRemarkOf = r => r.remark || "";
+const fiBidNoOf = r => r.bidNo || "";
+const FI_TRUCK_MAX = 18;
+/* build 409 (사용자): 수원점 · 경안점은 11톤(18PLT) 차 입차 불가 → 작은 차(최대 FI_SMALL_TRUCK_PLT)로만. 매장 더 생기면 여기에 */
+const FI_SMALL_TRUCK_PLT = 9;   // build 410 (사용자): 9PLT
+const FI_DEST_TRUCK_MAX = { "수원점":FI_SMALL_TRUCK_PLT, "경안점":FI_SMALL_TRUCK_PLT };
+function fiDestCap(d){ const k = String(d||"").trim(); return FI_DEST_TRUCK_MAX[k] || FI_TRUCK_MAX; }
+function fiTruckCap(t){ return Math.min(...(t.drops ? t.drops : [t.dest]).map(fiDestCap)); }
+function fiCap2(t,u){ return Math.min(fiTruckCap(t), fiTruckCap(u)); }
+/* build 412 (사용자): XLK = 대형PLT. 11톤에 대형은 최대 6개, 일반은 18개 → 대형 1개 = 일반 3칸(FI_TRUCK_MAX / FI_LARGE_TRUCK_PLT).
+   차 한도 비교는 PLT 수가 아니라 칸(load)으로. 표시 PLT는 그대로. 대형 카테고리 더 생기면 FI_LARGE_CATS에 */
+const FI_LARGE_CATS = ["XLK","XLW"];   // build 433 (사용자): XLW 대형가구도 대형PLT(11톤 6개)
+const FI_LARGE_TRUCK_PLT = 6;
+function fiIsLarge(r){ const a = String((r&&r.type)||"").trim().toUpperCase(), b = String((r&&r.typeSub)||"").trim().toUpperCase(); if(FI_LARGE_CATS.includes(a) || FI_LARGE_CATS.includes(b)) return true;
+  try{ return fiIsBigPltFc(r); }catch(_){ return false; } }   // build 433: 적재물에 "대형PLT"로 나오는 상차지(금왕3 · 평택5 · 김해)는 카테 상관없이 대형
+function fiPltW(r){ return fiIsLarge(r) ? FI_TRUCK_MAX / FI_LARGE_TRUCK_PLT : 1; }
+function fiLoad(t){ return (t.items||[]).reduce((s,x)=> s + (+x.plt||0) * fiPltW(x.r), 0); }
+/* build 417 (사용자): 파주 · 의정부 가맹점 출고건은 합적 안 함 — 출고건(입차CODE)마다 단독 차. 다른 건과도, 같은 가맹점 건끼리도 안 묶음 */
+const FI_NO_MERGE_RE = /파주|의정부/;
+function fiNoMergeDest(d){ return FI_NO_MERGE_RE.test(String(d||"").replace(/\s+/g,"")); }
+function fiTruckNoMerge(t){ return fiTruckDests(t).some(fiNoMergeDest) || (t.items||[]).some(x=> fiNoMergeDest(x && x.r && x.r.dest)); }
+function fiTruckDestSet(t){ const s = new Set(fiTruckDests(t).map(d=> String(d||"").trim()).filter(Boolean)); (t.items||[]).forEach(x=>{ const d = String((x && x.r && x.r.dest)||"").trim(); if(d) s.add(d); }); if(t.dest) s.add(String(t.dest).trim()); return s; }
+/* build 465 (사용자): 단독 출고 센터 — 다른 상차 FC와 한 차에 안 묶음(같은 센터끼리는 가능) */
+const FI_FC_SOLO = ["시흥3"];
+function fiSoloMix(a, b){ const all = new Set([...(a||[]), ...(b||[])].map(f=> String(f).trim())); return all.size > 1 && [...all].some(f=> FI_FC_SOLO.includes(f)); }
+function fiFits(t,u){ if(fiSoloMix(t.fcs, u.fcs)) return false; if(fiTruckNoMerge(t) || fiTruckNoMerge(u)){ const a = fiTruckDestSet(t), b = fiTruckDestSet(u); const all = new Set([...a, ...b]); if(all.size !== 1) return false; }   // build 418: 파주 · 의정부 = 같은 가맹점끼리만 합적
+  return fiLoad(t) + fiLoad(u) <= fiCap2(t,u) + 1e-9; }
+const FI_NEAR_KM = 30;
+const FI_AMPM_PAIRS = [["인천49","고양3"]];   // build 367: 오전/오후 나뉜 건을 같은 하차지면 서로 합적 추천하는 센터 묶음(더 넣으려면 여기)
+const FI_FC_GEO = { 고양:[37.66,126.83],김포:[37.62,126.72],인천:[37.46,126.70],부천:[37.50,126.77],시흥:[37.38,126.80],안산:[37.32,126.83],화성:[37.20,126.83],서울:[37.57,126.98],남양주:[37.64,127.22],
+  경기광주:[37.43,127.26],곤지암:[37.35,127.35],이천:[37.27,127.44],마장:[37.24,127.37],덕평:[37.23,127.38],호법:[37.21,127.43],여주:[37.30,127.64],용인:[37.24,127.18],양지:[37.23,127.28],동탄:[37.20,127.07],오산:[37.15,127.07],
+  평택:[36.99,127.11],안성:[37.01,127.28],천안:[36.82,127.11],목천:[36.78,127.22],금왕:[36.99,127.59],음성:[36.94,127.69],진천:[36.86,127.44],청주:[36.64,127.49],세종:[36.48,127.29],대전:[36.35,127.38],
+  칠곡:[36.00,128.40],대구:[35.87,128.60],경산:[35.83,128.74],창원:[35.23,128.68],김해:[35.23,128.89],양산:[35.34,129.04],부산:[35.18,129.08],전남광주:[35.16,126.85] };
+const KT_ADDR = {};   // 이름으로 지역을 모르는 곳(VF · TW · WIS)은 상차지 주소로
+function fiFcGeo(fc){ const k = String(fc||"").replace(/센터|FC/gi,"").replace(/HUB/i,"").replace(/[\d\s\-_.()]+.*$/,"").trim(); return FI_FC_GEO[k] || fiCityGeo(fc) || fiCityGeo(String(KT_ADDR[fc]||"").split(" ").slice(0,4).join(" ")); }   // build 371: 표에 없으면 지역명으로
+/* build 371: 매장 · 센터 좌표가 없어도 이름 속 지역으로 위치를 잡는다(동선 합적용). 시 · 군 중심 좌표(대략). */
+const FI_CITY_GEO = Object.assign({}, FI_FC_GEO, {
+  파주:[37.76,126.78],오도동:[37.79,126.70],의정부:[37.74,127.05],양주:[37.79,127.05],포천:[37.89,127.20],동두천:[37.90,127.06],구리:[37.59,127.13],하남:[37.54,127.21],
+  성남:[37.42,127.13],분당:[37.38,127.12],수원:[37.27,127.01],기흥:[37.27,127.11],안양:[37.39,126.95],군포:[37.36,126.94],의왕:[37.34,126.97],광명:[37.48,126.86],과천:[37.43,126.99],
+  경안:[37.41,127.26],광주:[37.41,127.26],도척:[37.33,127.32],방도리:[37.33,127.32],백사:[37.30,127.47],장호원:[37.12,127.63],대소:[36.98,127.49],안중:[36.99,126.93],
+  아산:[36.79,127.00],온양:[36.78,127.00],당진:[36.89,126.63],서산:[36.78,126.45],예산:[36.68,126.85],홍성:[36.60,126.66],공주:[36.45,127.12],논산:[36.19,127.10],
+  충주:[36.99,127.93],제천:[37.13,128.19],괴산:[36.81,127.79],증평:[36.79,127.58],오창:[36.72,127.43],오송:[36.63,127.33],옥천:[36.31,127.57],
+  원주:[37.34,127.92],횡성:[37.49,127.98],춘천:[37.88,127.73],홍천:[37.69,127.89],강릉:[37.75,128.88],속초:[38.21,128.59],동해:[37.52,129.11],삼척:[37.45,129.17],
+  구미:[36.12,128.34],김천:[36.14,128.11],상주:[36.41,128.16],안동:[36.57,128.73],영천:[35.97,128.94],경주:[35.86,129.22],포항:[36.02,129.34],울산:[35.54,129.31],
+  밀양:[35.50,128.75],마산:[35.21,128.58],진주:[35.18,128.11],거제:[34.88,128.62],통영:[34.85,128.43],
+  전주:[35.82,127.15],익산:[35.95,126.96],군산:[35.97,126.74],광주광역:[35.16,126.85],목포:[34.81,126.39],순천:[34.95,127.49],여수:[34.76,127.66],
+  제주:[33.50,126.53],서귀포:[33.25,126.56]
+});
+function fiCityGeo(name){
+  const t = String(name||"").replace(/\s+/g,""); if(!t) return null;
+  if(/전남광주|광주광역/.test(t)) return FI_CITY_GEO.전남광주;
+  const ks = Object.keys(FI_CITY_GEO).sort((a,b)=> b.length-a.length);
+  for(const k of ks) if(t.indexOf(k) >= 0) return FI_CITY_GEO[k];
+  return null;
+}
+function fiDestGeo(d){
+  const raw = String(d||"").trim(); if(!raw) return null;
+  if(FI_STORE_GEO[raw]) return FI_STORE_GEO[raw];
+  const t = raw.replace(/\(.*?\)/g,"").replace(/^(가구)?(시그니처|패션관|가구패션관)/,"").split(/[_\s]/)[0].trim();
+  if(FI_STORE_GEO[t]) return FI_STORE_GEO[t];
+  return fiCityGeo(raw);   // 이름 속 지역(파주가맹점 → 파주, 의정부가맹점 → 의정부, 방도리센터 → 방도리)
+}
+function fiFcKm(a, b){
+  if(a===b) return 0; const A = fiFcGeo(a), B = fiFcGeo(b); if(!A || !B) return Infinity;
+  const R = 6371, rad = x=> x*Math.PI/180, dLa = rad(B[0]-A[0]), dLo = rad(B[1]-A[1]);
+  const h = Math.sin(dLa/2)**2 + Math.cos(rad(A[0]))*Math.cos(rad(B[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h));
+}
+/* build 364: 배차요청서 비고 = Group Number(출고요청서 Group Number 칸과 같은 값) */
+function fiTruckGno(r){ const v = r.numFull ? r.numFull : (r.number||""); return String(v||r.bidcode||"?"); }
+/* build 369: 하차 동선 합적 — 하차지 좌표(FI_STORE_GEO) · 상차 FC 좌표(FI_FC_GEO)로 판단.
+   하차지끼리 모두 직선 FI_ROUTE_LEG_KM(100km) 이내면 한 차(build 372). 내리는 순서 = 상차지에서 가장 짧은 동선. 하차 최대 FI_ROUTE_MAXDROP곳. */
+const FI_ROUTE_LEG_KM = 100, FI_ROUTE_MAXDROP = 3;   // build 372 (사용자): 하차지끼리 직선 100km 이내면 묶음(우회 배수 조건 없앰)
+function fiTruckDests(t){ return t.drops ? t.drops.slice() : [t.dest]; }
+function fiRouteOrder(fcs, dests){
+  const F = fiFcGeo((fcs||[])[0]); if(!F) return null;
+  const G = dests.map(d=> fiDestGeo(d)); if(G.some(g=> !g)) return null;   // build 371: 좌표 없으면 지역으로
+  const km = (a,b)=> fiFcKm2(a,b);
+  // build 370: 내리는 순서 = 상차지에서 출발해 하차지를 모두 도는 거리가 가장 짧은 순서(모든 순서 비교, 최대 3곳)
+  const pts = dests.map((d,i)=>({ d, g:G[i], k:km(F,G[i]) }));
+  const perms = a=> a.length<=1 ? [a] : a.flatMap((x,i)=> perms(a.slice(0,i).concat(a.slice(i+1))).map(p=> [x].concat(p)));
+  let ord = null, tot = Infinity;
+  perms(pts).forEach(p=>{ let t = 0, prev = F, ok = true;
+    p.forEach((o,i)=>{ const leg = km(prev, o.g); if(i>0 && leg > FI_ROUTE_LEG_KM) ok = false; t += leg; prev = o.g; });
+    if(ok && t < tot - 1e-9){ tot = t; ord = p; } });
+  if(!ord) return null;
+  if(pts.some(a=> pts.some(b=> km(a.g,b.g) > FI_ROUTE_LEG_KM))) return null;   // 하차지 모두 서로 100km 이내
+  return ord.map(o=> o.d);
+}
+function fiFcKm2(A, B){ const R = 6371, rad = x=> x*Math.PI/180, dLa = rad(B[0]-A[0]), dLo = rad(B[1]-A[1]);
+  const h = Math.sin(dLa/2)**2 + Math.cos(rad(A[0]))*Math.cos(rad(B[0]))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); }
+/* build 400: 카테 표기 — XLD = 기저귀/분유, XLS = 물/탄산수(사용자), 그 외 세부유형 · 유형 */
+function fiCatLabel(r){ const t = String((r&&r.type)||"").trim(); if(/^XLD$/i.test(t)) return "기저귀/분유"; if(/^XLS$/i.test(t)) return "물/탄산수"; return String((r&&(r.typeSub||r.type))||""); }
+function fiTruckCat(x){ return x ? fiCatLabel(x.r) : ""; }
+function fiTruckCats(t){ return [...new Set(t.items.map(fiTruckCat).filter(Boolean))]; }
+function fiRouteKm(fcs, ds){ const F = fiFcGeo((fcs||[])[0]); if(!F) return Infinity; let t = 0, prev = F; for(const d of ds){ const g = fiDestGeo(d); if(!g) return Infinity; t += fiFcKm2(prev, g); prev = g; } return t; }
+var _fiRmMatch = false;   // build 402: fiTruckPlan이 예전 방식 · 전체 짝 방식 둘 다 돌려 더 나은 쪽을 고름
+function fiTruckRouteMerge(out, sameCat, cross){
+  if(!_fiRmMatch) return fiTruckRouteMergeGreedy(out, sameCat, cross);
+  // build 398: cross = 같은 상차 FC · 같은 출고일인데 오전/오후로 나뉜 빈 차끼리 → 오후 한 차로 동선 합적(비고에 오전건 표기, 사용자 규칙)
+  const same = cross
+    ? (a,b)=> a.date===b.date && a.ampm!==b.ampm && /^(오전|오후)$/.test(a.ampm||"") && /^(오전|오후)$/.test(b.ampm||"") && (a.fcs||[]).length===1 && (a.fcs||[]).join("|")===(b.fcs||[]).join("|")
+    : (a,b)=> a.date===b.date && a.ampm===b.ampm && String(a.time||"")===String(b.time||"") && (a.fcs||[]).join("|")===(b.fcs||[]).join("|") && (a.fcs||[]).length>=1;
+  const catEq = (a,b)=>{ const x = fiTruckCats(a), y = fiTruckCats(b); return x.length===1 && y.length===1 && x[0]===y[0]; };
+  // build 395: 짝 점수 = 같은 하차지 → 따로 갈 때보다 줄어드는 거리(km) → 꽉 차는 짝
+  const pair = (t,u)=>{
+    if(!same(t,u) || !fiFits(t,u)) return null;
+    if(sameCat && !catEq(t,u)) return null;
+    const ds = [...new Set([...fiTruckDests(t), ...fiTruckDests(u)])];
+    if(ds.length > FI_ROUTE_MAXDROP) return null;
+    const ord = ds.length===1 ? null : fiRouteOrder(t.fcs, ds); if(ds.length>1 && !ord) return null;
+    const save = ds.length===1 ? 1e6 : (fiRouteKm(t.fcs, fiTruckDests(t)) + fiRouteKm(u.fcs, fiTruckDests(u)) - fiRouteKm(t.fcs, ord));
+    return { t, u, ord, n:ds.length, save: isFinite(save) ? save : -1e6, plt:t.plt+u.plt };
+  };
+  /* build 402: 짝을 한 번에 전체로 고름(최대 매칭). 예전(395)은 이득 큰 짝부터 하나씩 → 앞 짝이 다른 차의 짝을 뺏어 차가 남기도 함.
+     순서: ① 차 수가 가장 많이 줄게 ② 같은 하차지 짝 많이 ③ 하차지 적게 ④ 줄어드는 거리 합 큼 ⑤ PLT 꽉 차게.
+     한 번 묶은 뒤 남은 자리로 또 묶일 수 있으면(3곳 하차) 다시 돌림. 한 무리 16대 넘으면 예전 방식. */
+  const better = (a,b)=>{ for(let i=0;i<a.length;i++){ if(Math.abs(a[i]-b[i]) > 1e-6) return a[i] > b[i]; } return false; };
+  const score = c=> [1, c.n===1 ? 1 : 0, -c.n, c.save, c.plt];
+  const add = (a,b)=> a.map((v,i)=> v+b[i]);
+  const ZERO = [0,0,0,0,0];
+  const apply = c=>{
+    let { t, u: bst, ord: bestOrd } = c;
+    if(cross){ if(t.ampm!=="오후"){ const k = t; t = bst; bst = k; }   // 오후 차에 오전 건을 얹음
+      const amP = bst.plt, pmP = t.plt; bst.items.forEach(x=>{ x.fromAm = true; });
+      t.ampmNote = [t.ampmNote, bst.ampmNote, `오전 ${amP}+오후 ${pmP} → 오후`].filter(Boolean).join(" / "); t.ampmCross = t.ampmCross || bst.ampmCross; }
+    else if(bst.plt > t.plt){ const k = t; t = bst; bst = k; }   // 큰 차에 붙임(예전과 같음)
+    bst.items.forEach(x=> t.items.push(x)); t.plt += bst.plt; bst._gone = true;
+    if(bst.ampmNote && !cross) t.ampmNote = [t.ampmNote, bst.ampmNote].filter(Boolean).join(" / "), t.ampmCross = t.ampmCross || bst.ampmCross;
+    t.fcs = [...new Set([...(t.fcs||[]), ...(bst.fcs||[])])]; t.fc = t.fcs.join(" + ");
+    if(bestOrd){
+      t.drops = bestOrd; t.dest = bestOrd.map((d,i)=> `${d}(${i+1}차)`).join(" → ");
+      t.routeNote = `${t.fc} → ` + bestOrd.map((d,i)=> `${i+1}차 ${d} ${t.items.filter(x=> String(x.r.dest||"").trim()===d).reduce((s,x)=> s+x.plt,0)}PLT`).join(" → ") + " 동선 합적";
+    }
+  };
+  for(let round=0; round<20; round++){
+    const live = out.filter(t=> !t._gone && t.dest);
+    const E = new Map(), adj = live.map(()=> []);
+    for(let i=0;i<live.length;i++) for(let j=i+1;j<live.length;j++){ const c = pair(live[i], live[j]); if(c){ E.set(i+","+j, c); adj[i].push(j); adj[j].push(i); } }
+    if(!E.size) break;
+    // 서로 묶일 수 있는 차끼리 무리(연결 요소)로 나눠 무리마다 최적 짝
+    const seen = new Array(live.length).fill(false), picks = [];
+    for(let s=0;s<live.length;s++){
+      if(seen[s] || !adj[s].length) continue;
+      const comp = [], st = [s]; seen[s] = true;
+      while(st.length){ const v = st.pop(); comp.push(v); adj[v].forEach(w=>{ if(!seen[w]){ seen[w] = true; st.push(w); } }); }
+      comp.sort((a,b)=> a-b);
+      const ed = (a,b)=> E.get(Math.min(a,b)+","+Math.max(a,b));
+      if(comp.length <= 16){
+        const n = comp.length, memo = new Map();
+        const f = mask=>{
+          if(!mask) return { s:ZERO, p:[] };
+          if(memo.has(mask)) return memo.get(mask);
+          let i = 0; while(!(mask & (1<<i))) i++;
+          const rest = mask & ~(1<<i);
+          let best = f(rest);
+          for(let j=i+1;j<n;j++){ if(!(rest & (1<<j))) continue; const c = ed(comp[i], comp[j]); if(!c) continue;
+            const sub = f(rest & ~(1<<j)), sc = add(sub.s, score(c));
+            if(better(sc, best.s)) best = { s:sc, p: sub.p.concat([c]) }; }
+          memo.set(mask, best); return best;
+        };
+        f((1<<n)-1).p.forEach(c=> picks.push(c));
+      } else {
+        // 큰 무리: 예전처럼 가장 좋은 짝부터 하나씩
+        const cs = []; for(const a of comp) for(const b of adj[a]) if(a<b) cs.push(ed(a,b));
+        cs.sort((x,y)=> better(score(x), score(y)) ? -1 : better(score(y), score(x)) ? 1 : 0);
+        const used = new Set(); cs.forEach(c=>{ if(used.has(c.t) || used.has(c.u)) return; used.add(c.t); used.add(c.u); picks.push(c); });
+      }
+    }
+    if(!picks.length) break;
+    picks.forEach(apply);
+    for(let i=out.length-1;i>=0;i--) if(out[i]._gone) out.splice(i,1);
+  }
+}
+function fiTruckRouteMergeGreedy(out, sameCat, cross){
+  // build 398: cross = 같은 상차 FC · 같은 출고일인데 오전/오후로 나뉜 빈 차끼리 → 오후 한 차로 동선 합적(비고에 오전건 표기, 사용자 규칙)
+  const same = cross
+    ? (a,b)=> a.date===b.date && a.ampm!==b.ampm && /^(오전|오후)$/.test(a.ampm||"") && /^(오전|오후)$/.test(b.ampm||"") && (a.fcs||[]).length===1 && (a.fcs||[]).join("|")===(b.fcs||[]).join("|")
+    : (a,b)=> a.date===b.date && a.ampm===b.ampm && String(a.time||"")===String(b.time||"") && (a.fcs||[]).join("|")===(b.fcs||[]).join("|") && (a.fcs||[]).length>=1;
+  const catEq = (a,b)=>{ const x = fiTruckCats(a), y = fiTruckCats(b); return x.length===1 && y.length===1 && x[0]===y[0]; };
+  // build 395: 짝 고르기 = 전체에서 가장 이득 큰 짝부터(같은 하차지 먼저 → 따로 갈 때보다 줄어드는 거리(km)가 큰 짝 → 꽉 차는 짝).
+  //   예전엔 PLT 큰 차부터 처음 걸리는 짝을 골라 아산+김포 · 안중+양주처럼 먼 곳끼리 묶이기도 했음 → 아산+안중 · 김포+양주
+  let changed = true;
+  while(changed){
+    changed = false;
+    const live = out.filter(t=> !t._gone && t.dest);
+    let best = null;
+    for(let i=0;i<live.length;i++) for(let j=i+1;j<live.length;j++){
+      const t = live[i], u = live[j];
+      if(!same(t,u) || !fiFits(t,u)) continue;
+      if(sameCat && !catEq(t,u)) continue;
+      const ds = [...new Set([...fiTruckDests(t), ...fiTruckDests(u)])];
+      if(ds.length > FI_ROUTE_MAXDROP) continue;
+      const ord = ds.length===1 ? null : fiRouteOrder(t.fcs, ds); if(ds.length>1 && !ord) continue;
+      const save = ds.length===1 ? Infinity : (fiRouteKm(t.fcs, fiTruckDests(t)) + fiRouteKm(u.fcs, fiTruckDests(u)) - fiRouteKm(t.fcs, ord));
+      const c = { t, u, ord, n:ds.length, save: isFinite(save) || save===Infinity ? save : -1e9, plt:t.plt+u.plt };
+      if(!best || c.n < best.n || (c.n===best.n && (c.save > best.save + 1e-6 || (Math.abs(c.save-best.save)<=1e-6 && c.plt > best.plt)))) best = c;
+    }
+    if(!best) break;
+    let { t, u: bst, ord: bestOrd } = best;
+    if(cross){ if(t.ampm!=="오후"){ const k = t; t = bst; bst = k; }   // 오후 차에 오전 건을 얹음
+      const amP = bst.plt, pmP = t.plt; bst.items.forEach(x=>{ x.fromAm = true; });
+      t.ampmNote = [t.ampmNote, bst.ampmNote, `오전 ${amP}+오후 ${pmP} → 오후`].filter(Boolean).join(" / "); }
+    else if(bst.plt > t.plt){ const k = t; t = bst; bst = k; }   // 큰 차에 붙임(예전과 같음)
+    bst.items.forEach(x=> t.items.push(x)); t.plt += bst.plt; bst._gone = true;
+    if(bst.ampmNote && !cross) t.ampmNote = [t.ampmNote, bst.ampmNote].filter(Boolean).join(" / "), t.ampmCross = t.ampmCross || bst.ampmCross;
+    t.fcs = [...new Set([...(t.fcs||[]), ...(bst.fcs||[])])]; t.fc = t.fcs.join(" + ");
+    if(bestOrd){
+      t.drops = bestOrd; t.dest = bestOrd.map((d,i)=> `${d}(${i+1}차)`).join(" → ");
+      t.routeNote = `${t.fc} → ` + bestOrd.map((d,i)=> `${i+1}차 ${d} ${t.items.filter(x=> String(x.r.dest||"").trim()===d).reduce((s,x)=> s+x.plt,0)}PLT`).join(" → ") + " 동선 합적";
+    }
+    changed = true;
+    for(let i=out.length-1;i>=0;i--) if(out[i]._gone) out.splice(i,1);
+  }
+}
+/* build 444 (사용자): 항상 같이 합적하는 상차지(FC) 묶음 + 카테고리. 같은 출고일 · 한도 안이면 하차지 · 오전/오후 · 시간이 달라도 한 차(오전/오후 다르면 → 오후, 하차지 다르면 동선 순서 1차/2차).
+   다른 FC끼리 짝을 먼저(시흥3 차 ↔ 고양3 차), 같은 하차지 · 같은 오전/오후 먼저. 더 넣으려면 여기 */
+// build 465 (사용자): 고양3 ↔ 인천49 전 카테고리 고정 합적(예전 시흥3 ↔ 고양3 XLGD는 폐지 — 시흥3은 단독)
+const FI_FC_PAIRS = [{ fcs:["고양3","인천49"], cat:/./ }];
+function fiTruckFcPairMerge(out){
+  const grp = t=>{ const cs = fiTruckCats(t); if(!(t.fcs||[]).length || !cs.length) return -1;
+    return FI_FC_PAIRS.findIndex(P=> t.fcs.every(f=> P.fcs.includes(String(f).trim())) && cs.every(c=> P.cat.test(c))); };
+  let changed = true;
+  while(changed){
+    changed = false;
+    const live = out.filter(t=> !t._gone && grp(t) >= 0).sort((a,b)=> b.plt-a.plt);
+    for(const t of live){
+      if(t._gone) continue;
+      let best = null, bs = -1;
+      live.forEach(u=>{
+        if(u===t || u._gone || u.date!==t.date || grp(u)!==grp(t) || !fiFits(t,u)) return;
+        const fu = (u.fcs||[]).join("|"), ft = (t.fcs||[]).join("|");
+        const sc = (fu!==ft ? 8 : 0) + (fiTruckDests(u).join("|")===fiTruckDests(t).join("|") ? 4 : 0) + (u.ampm===t.ampm ? 2 : 0);
+        if(sc > bs || (sc===bs && u.plt > best.plt)){ best = u; bs = sc; }
+      });
+      if(!best) continue;
+      const u = best;
+      if(u.ampm !== t.ampm){ [t,u].forEach(v=>{ if(v.ampm==="오전") v.items.forEach(x=>{ x.fromAm = true; }); });
+        t.ampmNote = [t.ampmNote, u.ampmNote, "오전/오후 → 오후"].filter(Boolean).join(" / "); t.ampm = "오후"; t.time = ""; }
+      else { if(String(u.time||"")!==String(t.time||"")) t.time = t.time || u.time; if(u.ampmNote) t.ampmNote = [t.ampmNote, u.ampmNote].filter(Boolean).join(" / "); }
+      u.items.forEach(x=> t.items.push(x)); t.plt += u.plt; u._gone = true;
+      t.fcs = [...new Set([...(t.fcs||[]), ...(u.fcs||[])])]; t.fc = t.fcs.join(" + ");
+      const ds = [...new Set([...fiTruckDests(t), ...fiTruckDests(u)].map(d=> String(d||"").trim().replace(/\(\d+차\)$/,"")))];
+      if(ds.length > 1){
+        const ord = fiRouteOrder(t.fcs, ds) || ds;
+        t.drops = ord; t.dest = ord.map((d,i)=> `${d}(${i+1}차)`).join(" → ");
+        t.routeNote = `${t.fc} → ` + ord.map((d,i)=> `${i+1}차 ${d} ${t.items.filter(x=> String(x.r.dest||"").trim()===d).reduce((s,x)=> s+x.plt,0)}PLT`).join(" → ") + " 묶음 하차";
+      } else { delete t.drops; t.dest = ds[0]; }
+      t.fcPairNote = `${t.fc} 고정 합적`;
+      changed = true;
+    }
+    for(let i=out.length-1;i>=0;i--) if(out[i]._gone) out.splice(i,1);
+  }
+}
+/* build 373 (사용자): 항상 같이 묶는 하차지. 같은 출고일 · 합 18PLT 이하면 상차 FC가 달라도, 오전/오후가 달라도(→ 오후) 한 차. 같은 카테고리 · 같은 오전/오후 먼저. */
+const FI_DEST_PAIRS = [["김해점","동김해점"],["제주점","제주서귀포점","서귀포점"]];   // build 374: 제주점 ↔ 서귀포점
+function fiTruckDestPairMerge(out){
+  const grp = t=>{ const ds = fiTruckDests(t).map(d=> String(d||"").trim()); const P = FI_DEST_PAIRS.find(P=> ds.every(d=> P.includes(d))); return P ? FI_DEST_PAIRS.indexOf(P) : -1; };
+  let changed = true;
+  while(changed){
+    changed = false;
+    const live = out.filter(t=> !t._gone && grp(t) >= 0).sort((a,b)=> b.plt-a.plt);
+    for(const t of live){
+      if(t._gone) continue;
+      let best = null, bs = -1;
+      live.forEach(u=>{
+        if(u===t || u._gone || u.date!==t.date || grp(u)!==grp(t) || !fiFits(t,u)) return;
+        const ct = fiTruckCats(t), cu = fiTruckCats(u);
+        const sc = (ct.length===1 && cu.length===1 && ct[0]===cu[0] ? 4 : 0) + (u.ampm===t.ampm ? 2 : 0) + ((u.fcs||[]).join("|")===(t.fcs||[]).join("|") ? 1 : 0);
+        if(sc > bs || (sc===bs && u.plt > best.plt)){ best = u; bs = sc; }
+      });
+      if(!best) continue;
+      const u = best;
+      if(u.ampm !== t.ampm){ [t,u].forEach(v=>{ if(v.ampm==="오전") v.items.forEach(x=>{ x.fromAm = true; }); });   // build 382: 오전 건은 "오전 요청분"으로 표시
+        const note = `오전/오후 → 오후`; t.ampmNote = [t.ampmNote, u.ampmNote, note].filter(Boolean).join(" / "); t.ampm = "오후"; t.time = ""; }
+      else if(u.ampmNote) t.ampmNote = [t.ampmNote, u.ampmNote].filter(Boolean).join(" / ");
+      u.items.forEach(x=> t.items.push(x)); t.plt += u.plt; u._gone = true;
+      t.fcs = [...new Set([...(t.fcs||[]), ...(u.fcs||[])])]; t.fc = t.fcs.join(" + ");
+      const ds = [...new Set([...fiTruckDests(t), ...fiTruckDests(u)].map(d=> String(d||"").trim()))];
+      if(ds.length > 1){
+        const ord = fiRouteOrder(t.fcs, ds) || ds;
+        t.drops = ord; t.dest = ord.map((d,i)=> `${d}(${i+1}차)`).join(" → ");
+        t.routeNote = `${t.fc} → ` + ord.map((d,i)=> `${i+1}차 ${d} ${t.items.filter(x=> String(x.r.dest||"").trim()===d).reduce((s,x)=> s+x.plt,0)}PLT`).join(" → ") + " 묶음 하차";
+      }
+      changed = true;
+    }
+    for(let i=out.length-1;i>=0;i--) if(out[i]._gone) out.splice(i,1);
+  }
+}
+/* build 372: 합적 차 비고 코멘트 — 하차 시 입차코드별 PLT 분류(하차지별) + 같은/다른 카테고리 */
+function fiTruckBno(x){ try{ return fiBidNoOf(x.r) || x.r.bidcode || "?"; }catch(_){ return x.r.bidcode || "?"; } }
+/* build 376: 물류회사 기준 — 하차지마다 어떤 Group No를 몇 PLT 내리는지(괄호에 낙찰NO = 받는 곳 확인용) */
+/* build 403 (사용자): 동선이 어색해도 합적은 그대로 하고 비고에 코멘트. 기준 = 합적 동선(상차지→1차→2차…)이 따로 갈 때 가장 먼 하차지보다 60km 이상 길면(직선 거리). */
+const FI_ROUTE_WARN_KM = 60;
+/* build 463 (사용자): 천안점 매주 수요일 출고 → 지게차 가능 기사 배정 (비고에 기입) */
+function fiForkliftNote(t){
+  if(!t || !t.date || fiDispWeekday(t.date) !== "수") return "";
+  const ds = (t.drops || [t.dest]).concat(t.items ? t.items.map(x=> x.r && x.r.dest) : []).map(d=> String(d||"").trim());
+  return ds.includes("천안점") ? "천안점 수요일 하차 — 지게차 가능 기사 배정" : "";
+}
+function fiTruckRouteWarn(t){
+  try{
+    if(!t || !t.drops || t.drops.length < 2) return "";
+    const F = fiFcGeo((t.fcs||[])[0]); if(!F) return "";
+    const G = t.drops.map(d=> fiDestGeo(d)); if(G.some(g=> !g)) return "";
+    const maxD = Math.max(...G.map(g=> fiFcKm2(F, g))), route = fiRouteKm(t.fcs, t.drops);
+    if(!isFinite(route) || route - maxD < FI_ROUTE_WARN_KM) return "";
+    const legs = []; for(let i=1;i<G.length;i++) legs.push(`${t.drops[i-1]}→${t.drops[i]} ${Math.round(fiFcKm2(G[i-1], G[i]))}km`);
+    return `동선 확인: 돌아가는 거리 약 ${Math.round(route - maxD)}km (${legs.join(", ")} · 직선 기준)`;
+  }catch(_){ return ""; }
+}
+function fiTruckUnloadNote(t){
+  if(t.items.length < 2) return "";
+  const cats = fiTruckCats(t), mixed = cats.length > 1, drops = t.drops || [String(t.dest||"").trim()];
+  const lines = [];   // build 378: 하차지 · Group 하나마다 한 줄 — "1차 청주점 — Group 112409 · 낙찰 46350BN · 9PLT" (사용자 지정)
+  drops.forEach((d,i)=>{
+    const m = new Map(); t.items.filter(x=> !t.drops || String(x.r.dest||"").trim()===d).forEach(x=>{ const k = fiTruckGno(x.r); const o = m.get(k) || { n:0, b:fiTruckBno(x), c:fiTruckCat(x) }; o.n += x.plt; m.set(k, o); });
+    Array.from(m).forEach(([g,o])=> lines.push(`${t.drops ? `${i+1}차 ` : ""}${d} — Group ${g} · 낙찰 ${o.b} · ${o.n}PLT${mixed ? " · "+o.c : ""}`));
+  });
+  return ["※ 하차 시 낙찰No 구분 필수"].concat(lines).join("\n");   // build 378: 맨 위 주의 문구(사용자 지정)
+}
+/* build 402: 합적 = 예전 방식(이득 큰 짝부터)과 전체 짝 방식(최대 매칭)을 둘 다 계산 → 차 수 적은 쪽, 같으면 총 운행거리(상차지→하차지 동선 km) 짧은 쪽.
+   무작위 1,200건 비교: 차 1대 줄어든 경우 22건 · 같은 대수에서 거리 짧아진 경우 18건 · 나빠진 경우 0건. 실제 11-27 자료는 결과 같음. */
+/* 센터가 여러 곳인 FC파손 · 데드우드: 같은 센터의 FC + HUB 는 한 차에. 18PLT 넘으면 꽉 찬 차 + 나머지, 나머지는 가까운 곳끼리(30km · 5곳까지). 12-23 실제 배차(19대)와 같은 방식 */
+const KT_STOPS = 5;
+function ktDwPlan(rows){
+  const by = new Map(), out = [], base = f=> String(f||"").replace(/HUB$/i,"");
+  rows.forEach(r=>{ const k = [r.outboundDate||"", r.outboundAmPm||"", r.outTime||"", String(r.dest||"").trim()].join("|"); if(!by.has(k)) by.set(k, []); by.get(k).push(Object.assign({}, r, { _fc:String(r.fc||"").trim(), _src:r._src||r })); });
+  by.forEach(rs=>{ const r0 = rs[0], CAP = fiDestCap(r0.dest), C = new Map(), U = [];
+    rs.forEach(r=>{ const b = base(r._fc); if(!C.has(b)) C.set(b, []); C.get(b).push(r); });
+    C.forEach((L, b)=>{ let cur = null; const all = L.reduce((a,r)=> a + (+r.pallets||0), 0);
+      L.slice().sort((x,y)=> (/HUB$/i.test(x._fc)?1:0) - (/HUB$/i.test(y._fc)?1:0) || (+y.pallets||0)-(+x.pallets||0)).forEach(r=>{ let n = +r.pallets||0; const w = fiPltW(r), whole = n;
+        if(!n){ (cur || (cur = { b:[b], items:[], plt:0, load:0 }, U.push(cur), cur)).items.push({ r, plt:0, unk:true }); return; }
+        while(n > 0){ let free = cur ? Math.floor((CAP - cur.load)/w + 1e-9) : 0; if(free < 1){ cur = { b:[b], items:[], plt:0, load:0 }; U.push(cur); free = Math.max(1, Math.floor(CAP/w + 1e-9)); }
+          const t = Math.min(n, free); cur.items.push({ r, plt:t, split: t < whole || undefined, codeTot: all > CAP ? all : undefined }); cur.plt += t; cur.load += t*w; n -= t; } }); });
+    const far = (x,y)=> Math.max(...x.b.flatMap(p=> y.b.map(q=> p===q ? 0 : fiSoloMix([p],[q]) ? Infinity : fiFcKm(p,q))));
+    for(;;){ let best = null; for(let i=0;i<U.length;i++) for(let j=i+1;j<U.length;j++){ const x = U[i], y = U[j]; if(x.load + y.load > CAP + 1e-9 || new Set([...x.b, ...y.b]).size > KT_STOPS) continue; const d = far(x,y); if(d > FI_NEAR_KM) continue;
+        if(!best || d < best.d - 1e-6 || Math.abs(d-best.d) <= 1e-6 && x.load + y.load > best.l) best = { i, j, d, l:x.load+y.load }; }
+      if(!best) break; const y = U.splice(best.j, 1)[0], x = U[best.i]; x.b = [...new Set([...x.b, ...y.b])]; x.items.push(...y.items); x.plt += y.plt; x.load += y.load; }
+    U.forEach(u=>{ const fcs = [...new Set(u.items.map(x=> x.r._fc))]; out.push({ date:r0.outboundDate||"", ampm:r0.outboundAmPm||"", time:r0.outTime||"", dest:String(r0.dest||"").trim(), plt:u.plt, items:u.items, fcs, fc:fcs.join(" + ") }); }); });
+  return out;
+}
+function fiTruckPlan(rows){
+  const L = (rows||[]).filter(r=> !r.skip), dw = L.filter(fiIsDw), A = dw.length ? ktDwPlan(dw) : [], B = L.length > dw.length ? fiTruckPlan1(L.filter(r=> !fiIsDw(r))) : [];
+  if(!A.length) return B; const amO = a=> a==="오전" ? 0 : a==="오후" ? 1 : 2, T = A.concat(B).sort((a,b)=> String(a.date).localeCompare(String(b.date)) || amO(a.ampm)-amO(b.ampm) || String(a.fc).localeCompare(String(b.fc),"ko")), seq = {};
+  T.forEach(t=>{ t.no = seq[t.date] = (seq[t.date]||0) + 1; }); return T;
+}
+function fiTruckPlan1(rows){
+  const km = T=> T.reduce((s,t)=>{ const k = fiRouteKm(t.fcs, fiTruckDests(t)); return s + (isFinite(k) ? k : 0); }, 0);
+  _fiRmMatch = false; const A = fiTruckPlan0(rows);
+  let B = null; try{ _fiRmMatch = true; B = fiTruckPlan0(rows); }catch(e){ console.warn("build 402 합적 짝", e); B = null; } finally{ _fiRmMatch = false; }
+  const P = (B && (B.length < A.length || (B.length===A.length && km(B) < km(A) - 1e-6))) ? B : A;
+  P.forEach(fiTruckSortItems);   // build 462
+  return P;
+}
+/* build 462 (사용자): 한 차 안 줄 순서 = (하차 순서) → 상차지(FC) 묶음 → 입차CODE → Group No. 예전엔 입차CODE 순이라 시흥3 · 인천49가 번갈아 섞였음.
+   상차지 순서 = 차의 상차 순서(t.fcs) · 없으면 처음 나온 순. 화면 · 엑셀 둘 다 이 순서(하차 순서 정렬은 안정 정렬이라 FC 묶음 유지). */
+function fiTruckSortItems(t){
+  if(!t || !Array.isArray(t.items) || t.items.length < 2) return;
+  const fcOf = x=> String(x.r && (x.r._fc || fiCenterName(x.r.fc) || x.r.fc) || "").trim();
+  const ord = []; (Array.isArray(t.fcs) ? t.fcs : []).forEach(f=>{ const k = String(fiCenterName(f)||f||"").trim(); if(k && !ord.includes(k)) ord.push(k); });
+  t.items.forEach(x=>{ const k = fcOf(x); if(!ord.includes(k)) ord.push(k); });
+  const dI = x=> t.drops ? t.drops.indexOf(String(x.r.dest||"").trim()) : 0;
+  const str = v=> String(v==null ? "" : v);
+  t.items.sort((a,b)=> (dI(a) - dI(b)) || (ord.indexOf(fcOf(a)) - ord.indexOf(fcOf(b)))
+    || str(a.r.bidcode).localeCompare(str(b.r.bidcode)) || str(fiTruckGno(a.r)).localeCompare(str(fiTruckGno(b.r)), "ko", { numeric:true }));
+}
+function fiTruckPlan0(rows){
+  const ak = v=> v==="오전" ? 0 : v==="오후" ? 1 : 2;
+  const by = new Map();
+  fiOrderRows((rows||[]).filter(r=> !r.skip)).forEach(r=>{
+    const fc = String(fiCenterName(r.fc)||r.fc||"").trim(), dest = String(r.dest||"").trim();
+    const k = [r.outboundDate||"", r.outboundAmPm||"", r.outTime||"", dest].join("|");
+    if(!by.has(k)) by.set(k, { date:r.outboundDate||"", ampm:r.outboundAmPm||"", time:r.outTime||"", dest, rows:[] });
+    by.get(k).rows.push(Object.assign({}, r, { _fc: fc, _src: r._src || r }));   // build 394: _src = 원래 행(엑셀 위 표 줄 찾기)
+  });
+  const out = [];
+  Array.from(by.values()).sort((a,b)=> (a.date||"9999").localeCompare(b.date||"9999") || ak(a.ampm)-ak(b.ampm) || String(a.time).localeCompare(String(b.time)) || a.dest.localeCompare(b.dest)).forEach(g=>{
+    // 상차 FC 묶기: 모든 FC끼리 FI_NEAR_KM 이내인 묶음(멀리 이어붙지 않게). PLT 많은 FC부터.
+    const plt = {}; g.rows.forEach(r=>{ plt[r._fc] = (plt[r._fc]||0) + (+r.pallets||0); });
+    const cl = [];
+    // build 396: 가까운 센터끼리 먼저 — 모든 묶음 쌍 중 '가장 먼 두 센터 거리'가 가장 짧은 쌍부터 합침(FI_NEAR_KM 안). 예전: PLT 많은 순서로 처음 맞는 묶음에 넣음
+    const ord0 = Object.keys(plt).sort((a,b)=> plt[b]-plt[a] || a.localeCompare(b));
+    ord0.forEach(fc=> cl.push([fc]));
+    for(;;){ let bi = -1, bj = -1, bd = Infinity;
+      for(let i=0;i<cl.length;i++) for(let j=i+1;j<cl.length;j++){ let d = 0; for(const x of cl[i]) for(const y of cl[j]) d = Math.max(d, fiSoloMix([x],[y]) ? Infinity : fiFcKm(x, y)); if(d <= FI_NEAR_KM && d < bd){ bd = d; bi = i; bj = j; } }
+      if(bi < 0) break; cl[bi] = cl[bi].concat(cl[bj]).sort((a,b)=> ord0.indexOf(a)-ord0.indexOf(b)); cl.splice(bj, 1); }
+    cl.sort((a,b)=> ord0.indexOf(a[0]) - ord0.indexOf(b[0]));
+    const NOM = false;   // build 418: 같은 가맹점 건끼리는 18PLT 안에서 합적(g = 하차지 하나)
+    const CAP = fiDestCap(g.dest);   // build 409: 수원점 · 경안점은 작은 차
+    cl.forEach(fcs=>{
+      // build 384 (사용자): 상차지는 입차CODE별로 물건을 분류(1PLT ~ 100PLT 넘게, 평균 9PLT). 입차CODE 하나 = 한 묶음.
+      //  18PLT 이하 → 통째로 한 차. 18PLT 넘으면 18PLT씩 꽉 찬 차 + 남은 PLT 한 묶음(남은 건 다른 입차CODE와 합적 가능). 줄(Group)은 18 경계에서만 나눔.
+      const pcs = [], units = [], byCode = new Map();
+      g.rows.filter(r=> fcs.includes(r._fc)).forEach((r,i)=>{ const n = +r.pallets||0;
+        if(!(n>0)){ const x = { r, plt:0, unk:true }; pcs.push(x); units.push({ pcs:[x], plt:0, cat:fiTruckCat(x), i }); return; }
+        const k = String(r.bidcode||fiTruckGno(r)) + "|" + fiTruckCat({ r });
+        if(!byCode.has(k)) byCode.set(k, { i, rows:[] }); byCode.get(k).rows.push(r); });
+      byCode.forEach(({ i, rows: rs })=>{
+        const tot = rs.reduce((s,r)=> s + (+r.pallets||0), 0), totL = rs.reduce((s,r)=> s + (+r.pallets||0) * fiPltW(r), 0);
+        let cur = null;
+        const nu = ()=>{ cur = { pcs:[], plt:0, load:0, cat:fiTruckCat({ r:rs[0] }), i }; units.push(cur); };
+        rs.slice().sort((a,b)=> (+b.pallets||0) - (+a.pallets||0)).forEach(r=>{ let n = +r.pallets||0; const whole = n, w = fiPltW(r);   // build 412: 대형PLT는 w칸
+          while(n > 0){ if(!cur || Math.floor((CAP - cur.load) / w + 1e-9) < 1) nu();
+            const take = Math.min(n, Math.max(1, Math.floor((CAP - cur.load) / w + 1e-9))), x = { r, plt:take, split: take < whole || undefined, codeTot: totL > CAP ? tot : undefined };
+            cur.pcs.push(x); cur.plt += take; cur.load += take * w; pcs.push(x); n -= take; } });
+      });
+      const trucks = [];   // build 372: 같은 카테고리끼리 먼저 채움
+      const put = (t, u)=>{ u.pcs.forEach(x=> t.items.push(x)); t.plt += u.plt; t.load = (t.load||0) + (u.load||0); (t._u = t._u || []).push(u); };
+      units.sort((a,b)=> (b.load||0)-(a.load||0) || b.plt-a.plt || a.i-b.i).forEach(u=>{
+        let t = NOM ? null : trucks.find(t=> t.load + (u.load||0) <= CAP && t._u[0].cat === u.cat);   // build 417: 파주 · 의정부 = 건마다 단독
+        if(!t){ t = { date:g.date, ampm:g.ampm, time:g.time, dest:g.dest, plt:0, load:0, items:[] }; trucks.push(t); }
+        put(t, u);
+      });
+      // build 383: 같은 카테고리로 채운 뒤 빈자리 — 작은 차의 건(입차CODE 통째)을 다른 차 빈자리로 옮겨 차 한 대를 줄일 수 있으면 옮김(같은 카테고리 차 먼저)
+      let moved = true;
+      while(!NOM && moved && trucks.length > 1){
+        moved = false;
+        for(const s of trucks.slice().sort((a,b)=> a.plt-b.plt)){
+          const others = trucks.filter(t=> t!==s), room = new Map(others.map(t=> [t, CAP - t.load])), plan = [];
+          const ok = s._u.slice().sort((a,b)=> (b.load||0)-(a.load||0)).every(u=>{
+            const c = others.filter(t=> room.get(t) >= (u.load||0)).sort((a,b)=> ((b._u[0].cat===u.cat)-(a._u[0].cat===u.cat)) || room.get(a)-room.get(b))[0];
+            if(!c) return false; room.set(c, room.get(c) - (u.load||0)); plan.push([c, u]); return true; });
+          if(!ok) continue;
+          plan.forEach(([c,u])=> put(c, u)); trucks.splice(trucks.indexOf(s), 1); moved = true; break;
+        }
+      }
+      trucks.forEach(t=>{ delete t._u; delete t.load; });
+      trucks.forEach(t=>{ t.fcs = fcs.filter(f=> t.items.some(x=> x.r._fc===f)); t.fc = t.fcs.join(" + "); out.push(t); });
+    });
+  });
+  // build 366: 같은 출고일 · 같은 상차 FC(한 곳) · 같은 도착지인데 오전 / 오후로 나뉜 차 → 합쳐 18PLT 안이면 오후 차로 일괄 합적(비고에 표기)
+  // build 367: 같은 FC가 아니어도 FI_AMPM_PAIRS에 묶인 센터끼리(인천49 ↔ 고양3)면 오전/오후 나뉜 같은 하차지 건을 18PLT 안에서 합적 추천
+  const ampmOk = (a, b)=>{ const all = [...new Set([...(a||[]), ...(b||[])])]; if(all.length===1) return true; if(!(a||[]).length || !(b||[]).length) return false;
+    return all.every(x=> all.every(y=> x===y || FI_AMPM_PAIRS.some(P=> P.includes(x) && P.includes(y)))); };
+  out.filter(t=> t.ampm==="오전" && (t.fcs||[]).length>=1).sort((a,b)=> b.plt-a.plt).forEach(am=>{
+    if(am.fcs.length>1 && !ampmOk(am.fcs, am.fcs)) return;
+    const cand = out.filter(pm=> pm!==am && !pm._gone && pm.ampm==="오후" && pm.date===am.date && pm.dest===am.dest && (pm.fcs||[]).length>=1 && ampmOk(am.fcs, pm.fcs) && fiFits(pm, am));
+    if(!cand.length) return;
+    const same = pm=> pm.fcs.length===1 && am.fcs.length===1 && pm.fcs[0]===am.fcs[0];
+    const pm = cand.sort((a,b)=> (same(b)?1:0)-(same(a)?1:0) || b.plt-a.plt)[0];   // 같은 FC 먼저, 그다음 꽉 차게
+    const g = it=> it.map(x=> fiTruckGno(x.r)).join("·");
+    const cross = !same(pm);
+    const fcTag = t=> cross ? `${t.fcs.join("+")} ` : "";
+    pm.amMerge = (pm.amMerge||[]).concat([`오전 ${fcTag(am)}${am.plt}`]);   // build 375: 짧게
+    if(!pm.pmOwn) pm.pmOwn = `오후 ${fcTag(pm)}${pm.plt}`;
+    if(cross) pm.ampmCross = true;
+    am.items.forEach(x=>{ x.fromAm = true; pm.items.push(x); }); pm.plt += am.plt; am._gone = true;
+    pm.fcs = [...new Set([...am.fcs, ...pm.fcs])]; pm.fc = pm.fcs.join(" + ");
+    pm.ampmNote = `${pm.amMerge.join("+")}+${pm.pmOwn} → 오후${pm.ampmCross ? " 추천" : ""}`;
+  });
+  for(let i=out.length-1;i>=0;i--) if(out[i]._gone) out.splice(i,1);
+  // build 369: 같은 출고일 · 오전/오후 · 시간 · 같은 상차 FC인데 하차지가 한 동선(예: 경산2 → 진천센터 1차 → 충주점 2차)이면 18PLT 안에서 한 차로 합적
+  fiTruckFcPairMerge(out);          // build 465: 고양3 ↔ 인천49 항상 합적(build 444 시흥3 ↔ 고양3 XLGD 대체)(거리 30km 넘어도) — 동선 합적보다 먼저
+  fiTruckRouteMerge(out, true);    // build 372: 1순위 같은 카테고리(하차지 달라도 동선이면)
+  fiTruckRouteMerge(out, false);   // 2순위 다른 카테고리(같은 하차지 먼저) — 비고에 코멘트
+  fiTruckRouteMerge(out, true, true);    // build 398: 3순위 같은 상차 FC 오전 · 오후 남은 차끼리 → 오후 한 차(같은 카테고리 먼저)
+  fiTruckRouteMerge(out, false, true);
+  fiTruckDestPairMerge(out);        // build 373: 김해점 ↔ 동김해점은 상차 FC · 오전/오후 달라도 묶음
+  // build 389: 차량 순서 = 출고일 → 1순위 상차지(FC) → 2순위 출고시간(오전 먼저)
+  const amO = a=> /오전/.test(a||"") ? 0 : /오후/.test(a||"") ? 1 : 2;
+  // build 428 (사용자): 오전 차 먼저(위) → 오후 차(아래), 그 안에서 상차지(FC)
+  out.sort((a,b)=> String(a.date||"").localeCompare(String(b.date||"")) || amO(a.ampm)-amO(b.ampm) || String(a.fc||"").localeCompare(String(b.fc||""), "ko") || String(a.time||"").localeCompare(String(b.time||"")) || (b.items.length>1?1:0)-(a.items.length>1?1:0) || b.plt-a.plt);   // build 390: 같은 상차지 · 시간 안에서는 합적 먼저, 그다음 단독
+  const seq = {}; out.forEach(t=>{ seq[t.date] = (seq[t.date]||0)+1; t.no = seq[t.date]; });
+  return out;
+}
+/* build 401: 오전 건을 오후 차에 얹은 차 — 어느 건이 오전 · 오후인지 출고시간 칸에 표시 */
+function fiTruckAmPmLabel(t){
+  if(!t || !t.items.some(x=> x.fromAm)) return "";
+  const nm = x=> String(x.r.dest||t.dest||"").trim(), uq = a=> [...new Set(a)];
+  const am = uq(t.items.filter(x=> x.fromAm).map(nm)), pm = uq(t.items.filter(x=> !x.fromAm).map(nm));
+  return `오전: ${am.join("·")}\n오후: ${pm.join("·")}\n→ 오후 배차`;
+}
+function fiTruckRows(trucks){
+  return trucks.map(t=>{
+    const codes = new Map(), mfc = (t.fcs||[]).length > 1;   // 입차코드별 PLT (build 363: 상차지 여러 곳이면 코드 옆에 FC)
+    (t.drops ? t.items.slice().sort((a,b)=> t.drops.indexOf(String(a.r.dest||"").trim()) - t.drops.indexOf(String(b.r.dest||"").trim())) : t.items).forEach(x=>{ const c = fiTruckGno(x.r) + (mfc ? ` ${x.r._fc}` : ""); codes.set(c, (codes.get(c)||0) + x.plt); });   // build 375: 1차 하차부터
+    const many = codes.size > 1;
+    const cats = [...new Set(t.items.map(x=> fiCatLabel(x.r)).filter(Boolean))].join("·");
+    const warn = t.items.some(x=> x.unk) ? " ※PLT 확인" : "";
+    const icodes = [...new Set((t.drops ? t.items.slice().sort((a,b)=> t.drops.indexOf(String(a.r.dest||"").trim()) - t.drops.indexOf(String(b.r.dest||"").trim())) : t.items).map(x=> String(x.r.bidcode||"").trim()).filter(Boolean))].join("\n");   // build 387: 입차CODE 칸
+    const gnos = [...new Set((t.drops ? t.items.slice().sort((a,b)=> t.drops.indexOf(String(a.r.dest||"").trim()) - t.drops.indexOf(String(b.r.dest||"").trim())) : t.items).map(x=> fiTruckGno(x.r)).filter(Boolean))].join("\n");   // build 420: Group No 칸
+    return { 차량:`${t.no}호차`, 입차CODE:icodes, GroupNo:gnos, 출고일: t.date ? `${t.date}(${fiDispWeekday(t.date)})` : "", 출고시간:`${t.ampm} ${t.time}`.replace(/\s+/g," ").trim(), 출고시간표: fiTruckAmPmLabel(t),
+      상차지:t.fc, 도착지:t.dest||"(도착지 미정)", PLT:t.plt, 합적: t.items.length>1 ? `합적 ${t.items.length}건${(t.fcs||[]).length>1?` · 상차 ${t.fcs.length}곳`:""}${t.ampmNote?(t.ampmCross?" · 오전→오후 추천":" · 오전→오후"):""}${t.drops?` · 하차 ${t.drops.length}곳(동선)`:""}${fiTruckCats(t).length>1?" · 다른 카테고리":""}` : (t.items[0] && t.items[0].split ? "분할" : "단독"), 카테:cats,
+      비고: (fiTruckUnloadNote(t) || ("Group No " + Array.from(codes).map(([c,n])=> many ? `${c} (${n}PLT)` : c).join(" / "))) + warn + (t.ampmNote ? ` ※ ${t.ampmNote}` : "") + (t.fcPairNote ? ` ※ ${t.fcPairNote}` : "") + (fiTruckRouteWarn(t) ? `\n※ ${fiTruckRouteWarn(t)}` : "") + (fiForkliftNote(t) ? `\n※ ${fiForkliftNote(t)}` : "") + (fiTruckCap(t) < FI_TRUCK_MAX ? `\n※ ${(t.drops||[t.dest]).filter(d=> fiDestCap(d) < FI_TRUCK_MAX).join("·")} 11톤 입차 불가 — 작은 차(최대 ${fiTruckCap(t)}PLT)` : "") };   // build 409   // build 403: 어색한 동선 코멘트   // build 376   // build 375: 동선 문구 뺌(도착지 칸에 1차/2차)
+  });
+}
+
+
+
+/* build 404 (사용자): 배차요청서 색 정리 — 칠 없앰, 차마다 흰색/옅은 회색 번갈아 + 차 경계 굵은 선, 오전 글자 파랑 · 오후 글자 빨강, 비고는 ※ 있을 때만 빨강 */
+const FI_AM_COLOR = "FF0070C0", FI_PM_COLOR = "FFC00000";
+function fiAmPmHtml(t){ return escHtml(t).replace(/오전/g, '<b style="color:#0070C0">오전</b>').replace(/오후/g, '<b style="color:#C00000">오후</b>'); }
+function fiAmPmRich(t, font){   // 엑셀 글자 일부만 색: 오전 파랑 · 오후 빨강
+  const parts = String(t).split(/(오전|오후)/).filter(x=> x!=="");
+  return { richText: parts.map(x=> ({ text:x, font: Object.assign({}, font, x==="오전" ? { color:{ argb:FI_AM_COLOR } } : x==="오후" ? { color:{ argb:FI_PM_COLOR } } : {}) })) };
+}
+const FI_DISP_HDR = ["NO","낙찰일","입차CODE","낙찰NO","Group Number","PLT수량","출고일시","FC","도착지","카테.","적재물","비고","상차지 주소","담당자","연락처"];
+const FI_DISP_KEYS = ["NO","낙찰일","입차CODE","낙찰NO","GroupNumber","PLT","출고일시","FC","도착지","카테","적재물","비고","주소","담당자","연락처"];
+const FI_DISP_WIDTH = [12,13,14,18,15,9,17,10,14,8,24,26,46,12,18];
+function fiDispSheetRows(rows){
+  return fiOrderRows(rows).map((r,i)=>({
+    NO:i+1, 낙찰일:r.bidDate, 입차CODE:r.bidcode,   // build 276: NO = 1,2,3… (엑셀은 =ROW()-3 수식)
+    낙찰NO: fiBidNoOf(r),   // build 270
+    GroupNumber: r.numFull ? r.numFull : /^\d+$/.test(String(r.number||"")) ? +r.number : (r.number||""),   // build 169: 메일 NUMBER 전체
+    PLT: r.pallets==null||r.pallets==="" ? "" : +r.pallets,
+    출고일시: `${r.outboundDate||""} ${r.outboundAmPm||""} ${r.outTime||""}`.replace(/\s+/g," ").trim(),   // build 196: "오전 11시"
+    FC: fiCenterName(r.fc)||r.fc, 주소:r.addr||"", 담당자:r.person||"", 연락처:r.phone||"", 도착지:r.dest||"", 카테: fiCatLabel(r),   // build 198: XLD → 기저귀/분유(사용자 배차표와 같음)
+    적재물: fiLoadOf(r),   // build 305
+    비고: fiRemarkOf(r)
+  }));
+}
+function fiDispCols(rows){   // build 305: 종류와 상관없이 같은 열(빈 칸은 빈칸)
+  return { hdr:FI_DISP_HDR, keys:FI_DISP_KEYS, width:FI_DISP_WIDTH };
+}
+function fiComboDateLabel(d){ return d ? `${d}(${fiDispWeekday(d)})` : "출고일 미정"; }
+function fiComboSheetName(d){ return d ? `${d.slice(5)}(${fiDispWeekday(d)}) 출고` : "출고일 미정"; }
+function FI_UP_END(fb){ return `IFERROR(MATCH("출고시간",$C$2:$C$3000,0)-1,${fb})`; }   // 아래 배차표 머리글 "출고시간"(C열, 값만 있는 열) 찾기 → C2부터라 결과-1 = 배차요청서 제목 바로 위 줄. B열(제목 수식)로 찾으면 순환 참조(Err:522)
+function fiComboTitleCell(COLS, g, endRow){
+  const colL = k=>{ const i = COLS.keys.indexOf(k); let n = 2 + i, s = ""; while(n>0){ const m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; };
+  const P = colL("PLT"), D = colL("출고일시");
+  const R = c=> `$${c}$4:INDEX($${c}:$${c},${FI_UP_END(endRow||500)})`;   // build 455: 위 표 끝 = 아래 배차요청서 제목 바로 위(행 추가해도 범위 따라감) · build 365: 아래 배차요청 표는 빼고 셈
+  const part = l=> `"${l} "&COUNTIFS(${R(D)},"*${l}*")&"건·"&SUMIFS(${R(P)},${R(D)},"*${l}*")&"PLT"`;
+  const fallback = String(fiComboDateLabel(g.date)).replace(/"/g,'""');
+  const formula = `"출고요청서 · "&IFERROR(LEFT(${D}4,10)&"("&MID("일월화수목금토",WEEKDAY(DATEVALUE(LEFT(${D}4,10))),1)&")","${fallback}")` +
+                  `&" 출고 — "&${part("오전")}&" / "&${part("오후")}&" · T/T "&SUM(${R(P)})&" PLT"`;
+  // 열자마자 보이도록 미리 계산한 값
+  const rs = fiDispSheetRows(g.rows);
+  const pick = l=> rs.filter(o=> String(o.출고일시||"").includes(l));
+  const plt = a=> a.reduce((s,o)=> s + (+o.PLT||0), 0);
+  const am = pick("오전"), pm = pick("오후");
+  const d0 = String((rs[0]&&rs[0].출고일시)||"").slice(0,10);
+  const label = /^\d{4}-\d{2}-\d{2}$/.test(d0) ? fiComboDateLabel(d0) : fiComboDateLabel(g.date);
+  const result = `출고요청서 · ${label} 출고 — 오전 ${am.length}건·${plt(am)}PLT / 오후 ${pm.length}건·${plt(pm)}PLT · T/T ${plt(rs)} PLT`;
+  return { formula, result };
+}
+function fiColL(n){ let s = ""; while(n>0){ const k = (n-1)%26; s = String.fromCharCode(65+k)+s; n = Math.floor((n-1)/26); } return s; }   // build 394: 열 번호(1=A) → 글자
+function fiTruckBlock(ws, rows, r0, border, upRef){
+  const T = fiTruckPlan(rows); if(!T.length) return r0;
+  const R = fiTruckRows(T);
+  const F = (sz,bold,color)=> Object.assign({ name:"맑은 고딕", size:sz, bold:!!bold }, color ? { color:{ argb:color } } : {});
+  const fill = a=> ({ type:"pattern", pattern:"solid", fgColor:{ argb:a } });
+  const C0 = 2, NC = 12;   // build 387: 입차CODE 칸 추가
+  let r = r0;
+  const nM = R.filter(o=> /^합적/.test(o.합적)).length;
+  const t0 = ws.getCell(r, C0), tRow = r, t0txt = `🚚 배차요청서 (합적) — 총 ${T.length}대 · ${T.reduce((s,x)=>s+x.plt,0)}PLT  (합적 ${nM}대 · 1대 최대 ${FI_TRUCK_MAX}PLT · 대형 ${FI_LARGE_CATS.join('·')} ${FI_LARGE_TRUCK_PLT}PLT · 같은 출고일 · 시간 · 도착지 + 상차 FC 같거나 근처 ${FI_NEAR_KM}km 안)`; t0.value = t0txt; t0.font = F(12,true); r++;
+  // build 394: 위 출고요청서 칸을 수식으로 — 위 표에서 FC · 입차CODE · 도착지 · Group No · PLT · 카테 · 출고일시를 고치면 아래도 같이 바뀜
+  const UL = k=> { const i = FI_DISP_KEYS.indexOf(k); return i<0 ? null : fiColL(2+i); };
+  const up = x=> (upRef && x && x.r && (upRef.get(x.r._src) || upRef.get(x.r))) || null;
+  // build 429: 입차CODE + Group이 같은 건이 여럿(12-03 AFH26C02AA 12건)이면 첫 줄(창원1)만 찾던 버그 → 상차지(FC)도 열쇠 · 그래도 같으면 몇 번째인지(n)
+  const upKey = r=> [String(r.bidcode||"").trim(), String(r.numFull ? r.numFull : (r.number||"")).trim(), String(fiCenterName(r.fc)||r.fc||"").trim()].join("\u0001");
+  const upRowOf = new Map(), upNth = new Map();
+  if(upRef){ const seen = {}; Array.from(upRef.entries()).sort((a,b)=> a[1]-b[1]).forEach(([rw,rn])=>{ if(upRowOf.has(rn)) return; upRowOf.set(rn, rw); const k = upKey(rw); seen[k] = (seen[k]||0) + 1; upNth.set(rn, seen[k]); }); }
+  // build 427: 위 표를 줄 번호(=I6)로 가리키면 엑셀에서 위 표 행을 넣거나 지우거나 붙여넣을 때 #REF! → 입차CODE + Group Number로 찾기(절대 범위). 못 찾으면 "확인"
+  const U1 = 4, U2 = Math.max(U1, r0 - 1), UR = k=> { const c = UL(k); return c ? `$${c}$${U1}:INDEX($${c}:$${c},${FI_UP_END(U2)})` : null; };   // build 455: 위 표 끝 = 배차요청서 제목 위(행 추가해도 따라감)
+  const URw = k=> { const c = UL(k); return c ? `$${c}$${U1}:INDEX($${c}:$${c},ROW()-1)` : null; };   // build 455: 경고 칸(B열, 제목 바로 위) — MATCH(B열) 쓰면 순환 참조 → 자기 줄 위까지
+  const BOT = 3000;   // build 455: 아래 배차표 합계 · 대수는 넉넉한 범위(차 줄 추가해도 셈)
+  const q = t=> String(t).replace(/"/g,'""').replace(/\n/g,'"&CHAR(10)&"');
+  const fx = (formula, result)=> ({ formula, result: result==null ? "" : result });
+  const H = ["차량","출고시간","상차지(FC)","입차CODE","도착지","Group Number","PLT","차량 합계","합적","카테.","비고 ※ Group No별 구분 하차"];   // build 380: 사용자 양식
+  H.forEach((tx,i)=>{ const c = ws.getCell(r, C0+i); c.value = tx; c.font = F(10,true); c.alignment = { horizontal:"center", vertical:"middle", wrapText:true }; c.border = border; c.fill = fill("FFD9D9D9"); });   // build 489: 배차요청서 제목줄만 회색
+  ws.getRow(r).height = 30;   // build 404: 좁은 칸 머리글(Group Number) 두 줄
+  ws.mergeCells(r, C0+10, r, C0+11); ws.getCell(r, C0+11).border = border; r++;
+  T.forEach((t,ti)=>{
+    if(ti > 0) r++;   // build 422 (사용자 양식): 차마다 빈 줄 한 칸 (예전 build 390: 상차지 바뀔 때만)
+    if(t.drops) t.items.sort((a,b)=> t.drops.indexOf(String(a.r.dest||"").trim()) - t.drops.indexOf(String(b.r.dest||"").trim()));   // build 369: 1차 하차부터
+    const o = R[ti], mix = /^합적/.test(o.합적), top = r, amMix = t.items.some(x=> x.fromAm);   // build 401: 오전/오후 섞인 차 = 출고시간 줄마다
+    t.items.forEach(x=>{
+      const cat = fiCatLabel(x.r);
+      let note = x.unk ? "※PLT 확인" : x.split ? `분할 (전체 ${+x.r.pallets||0}PLT)` : "";
+      if(t.ampmNote) note = [x.fromAm ? "오전 요청분" : "오후 요청분", note].filter(Boolean).join(" · ") + (x === t.items[0] ? `\n※ ${t.ampmNote}` : "");
+      const gno = fiTruckGno(x.r);
+      const dIdx = t.drops ? t.drops.indexOf(String(x.r.dest||"").trim()) : -1;
+      if(t.items.length > 1){   // build 407: 하차지 하나여도 Group No 항상(Group별 구분 하차) · build 376: 줄마다 "이 Group No → 어디 하차"(물류회사 기준), 괄호 낙찰NO
+        const mixed = fiTruckCats(t).length > 1;
+        note = [`${t.drops ? `${dIdx+1}차 ` : ""}${String(x.r.dest||t.dest||"").trim()} 하차 (낙찰 ${fiTruckBno(x)}) / ${gno}${mixed ? " · "+cat+" 구분" : ""}`, note].filter(Boolean).join(" · ");   // build 380: 사용자 양식
+      }
+      { const hv = fiTruckLoadTag(x.r); if(hv) note = [note, hv].filter(Boolean).join(" · "); }   // build 430: 중량물(쌀 · 음료 등) 표기
+      if(x === t.items[0]){ const rw = fiTruckRouteWarn(t); if(rw) note = (note ? note + "\n" : "") + "※ " + rw; const fk = fiForkliftNote(t); if(fk) note = (note ? note + "\n" : "") + "※ " + fk; }   // build 463: 천안점 수요일 지게차 · build 403: 어색한 동선 코멘트(차 첫 줄)
+      const ap = amMix ? (x.fromAm ? "오전" : "오후") : o.출고시간, apTxt = amMix && x.fromAm ? `${ap} → 오후 배차` : ap;
+      const v = [o.차량, o.출고일 ? `${o.출고일.slice(5)} ${apTxt}` : apTxt, x.r._fc||"", String(x.r.bidcode||"").trim(), t.drops ? `${dIdx+1}차 ${x.r.dest}` : o.도착지, /^\d+$/.test(gno) ? +gno : gno, x.unk ? null : x.plt, t.plt, o.합적, cat, note, null];
+      const ur = up(x);
+      if(ur){   // build 394 · build 427: 줄 번호 대신 입차CODE + Group으로 찾음
+        const kE = fiColL(C0+3)+r, kG = fiColL(C0+5)+r, kF = fiColL(C0+2)+r, src = upRowOf.get(ur), nth = upNth.get(ur) || 1;
+        if(src) v[2] = String(fiCenterName(src.fc)||src.fc||v[2]||"").trim();   // build 429: 상차지(FC) = 값(찾는 열쇠) — 위 표 FC 글자 그대로
+        const cond = `(${UR("입차CODE")}&""=${kE}&"")*(((${UR("GroupNumber")}&""=${kG}&"")+(${UR("GroupNumber")}&""=""))>0)*(TRIM(${UR("FC")}&"")=TRIM(${kF}&""))`;
+        const M = `_xlfn.AGGREGATE(15,6,(ROW(${UR("입차CODE")})-${U1}+1)/(${cond}),${nth})`;   // build 429: 입차CODE + Group + FC가 맞는 ${nth}번째 줄 (Group 빈 칸이면 입차CODE + FC)
+        const L = k=> `INDEX(${UR(k)},${M})`, LX = (k, f)=> `IFERROR(${f ? f(L(k)) : L(k)},"확인")`;
+        if((amMix || x === t.items[0]) && o.출고일) { const h = L("출고일시");   // build 399: 오전 건을 오후 차에 얹었으면 값(오후) 그대로
+         v[1] = fx(`IFERROR(MID(${h},6,5)&"("&MID("일월화수목금토",WEEKDAY(DATEVALUE(LEFT(${h},10))),1)&")"&MID(${h},11,100),MID(${h},6,100))${amMix && x.fromAm ? '&" → 오후 배차"' : ""}`, v[1]); }
+        // build 429: v[2] 상차지(FC)는 값 — 찾는 열쇠(입차CODE · Group · FC)
+        v[4] = t.drops ? fx(`"${dIdx+1}차 "&${LX("도착지")}`, v[4]) : fx(LX("도착지"), v[4]);
+        if(!x.unk && !x.split) v[6] = fx(LX("PLT"), v[6]);
+        v[9] = fx(LX("카테", k=> `IF(${k}="XLS","물/탄산수",IF(${k}="XLD","기저귀/분유",${k}))`), v[9]);   // build 400
+        if(t.items.length > 1){ const mixed = fiTruckCats(t).length > 1, rest = String(note).split(" · ").slice(mixed?2:1).join(" · ");
+          const head = String(note).split(" · ")[0];
+          if(head === `${t.drops ? `${dIdx+1}차 ` : ""}${String(x.r.dest||t.dest||"").trim()} 하차 (낙찰 ${fiTruckBno(x)}) / ${gno}` && x.r.dest)
+            v[10] = fx(`IFERROR("${t.drops ? `${dIdx+1}차 ` : ""}"&${L("도착지")}&" 하차 (낙찰 "&${L("낙찰NO")}&") / "&${kG}${mixed ? `&" · "&${L("카테")}&" 구분"` : ""}${rest ? `&" · ${q(rest)}"` : ""},"${q(note)}")`, note); }
+      }
+      // build 404 (사용자): 색 정리 — 칠 없음(차마다 흰색/옅은 회색), 칸 안 줄바꿈, 비고 검정(※ 있으면 빨강), 출고시간 오전 파랑 · 오후 빨강 글자만
+      const band = fill("FFFFFFFF");   // build 489: 차량 줄 줄무늬 없앰 → 흰색
+      v.forEach((val,ci)=>{ const c = ws.getCell(r, C0+ci);
+        const warnTxt = ci===10 && /※/.test(String((val && val.result!=null) ? val.result : (val||"")));
+        c.font = F(11, ci===0||ci===7, ci===10 ? (warnTxt ? "FFC00000" : "FF262626") : null);
+        if(ci===1 && val){ const txt = String(val && val.result!=null ? val.result : val); c.value = /오[전후]/.test(txt) ? fiAmPmRich(txt, F(11)) : txt; }   // 글자 일부 색 = 값(수식 대신)
+        else c.value = val===""||val==null ? null : val;
+        c.alignment = { horizontal: ci===10 ? "left" : "center", vertical:"middle", wrapText:true }; c.border = border; if(band) c.fill = band; });
+      ws.mergeCells(r, C0+10, r, C0+11);
+      if(x === t.items[0]){ const nl = String(note||"").split("\n").length + Math.floor(String(note||"").length/45); if(nl > 1) ws.getRow(r).height = Math.min(120, 15*nl+3); }   // build 372
+      r++;
+    });
+    { const pc = fiColL(C0+6), c7 = ws.getCell(top, C0+7); c7.value = fx(`SUM(${pc}${top}:${pc}${r-1})`, t.plt); }   // build 394: 차량 합계 = 이 차 PLT 합
+    if(r - top > 1) (t.drops ? [0,1,7,8] : [0,1,4,7,8]).filter(ci=> !(amMix && ci===1)).forEach(ci=> ws.mergeCells(top, C0+ci, r-1, C0+ci));
+    { // build 404: 차 경계 굵은 선(위 · 아래), 합친 칸은 맨 위 칸에도 아래 굵은 선 · 한 줄짜리 차는 글이 길면 두 줄 높이
+      const thin = { style:"thin", color:{ argb:"FF000000" } }, thick = { style:"medium", color:{ argb:"FF000000" } };   // build 428 (사용자): 칸 경계가 흐려 헷갈림 → 안쪽 선도 검정
+      for(let rr=top; rr<r; rr++) for(let ci=0; ci<NC; ci++){ const c = ws.getCell(rr, C0+ci);
+        const vMaster = rr===top && r-top>1 && c.isMerged && c.master===c && ci!==10 && ci!==11;   // 세로로 합친 칸의 맨 위 칸
+        c.style = Object.assign({}, c.style);   // build 411: 합친 칸은 ExcelJS가 style을 같이 써서 맨 아래 칸 선이 맨 위 칸 굵은 선을 덮음 → 칸마다 따로
+        c.border = { left:thin, right:thin, top: rr===top ? thick : thin, bottom: (rr===r-1 || vMaster) ? thick : thin }; }
+      if(r - top === 1 && !(ws.getRow(top).height > 30) && (String(o.합적||"").length > 7 || String(o.출고시간||"").length > 10)) ws.getRow(top).height = 30;
+    }
+  });
+  { const pc = fiColL(C0+6), hd = tRow+2; t0.value = fx(`"${q(t0txt.split(" — ")[0])} — 총 "&COUNTIF($${fiColL(C0)}$${hd}:$${fiColL(C0)}$${BOT},"*호차")&"대 · "&SUM(${pc}${hd}:${pc}${BOT})&"PLT  ${q(t0txt.split("PLT  ")[1]||"")}"`, t0txt); }   // build 394: 총 PLT = 아래 PLT 칸 합
+  if(upRef && UR("입차CODE") && UR("PLT")){   // build 427: 위 표에 나중에 넣은 건 · PLT가 아래 배차표와 다르면 제목 위 줄에 빨간 경고(엑셀은 합적을 다시 못 함 → 사이트에서 다시 받기)
+    const pc = fiColL(C0+6), hd = tRow+2, ec = fiColL(C0+3), uc = URw("입차CODE"), up_ = URw("PLT");   // build 455: 위 표 범위 자동 · 아래 BOT행까지
+    const miss = `SUMPRODUCT((${uc}<>"")*(COUNTIF($${ec}$${hd}:$${ec}$${BOT},${uc})=0))`, dif = `SUM(${up_})-SUM(${pc}${hd}:${pc}${BOT})`;
+    const w = ws.getCell(tRow - 1, C0);
+    w.value = fx(`IF(OR(${miss}>0,${dif}<>0),"⚠ 위 출고요청서와 아래 배차표가 다름 — 배차표에 없는 건 "&${miss}&"건 · PLT 차이 "&${dif}&" → 사이트에서 이 날짜 엑셀 다시 받기(합적 · 차 배정은 사이트에서 계산)","")`, "");
+    w.font = F(11, true, "FFC00000");
+  }
+  return r;
+}
+function fiTruckText(rows){
+  const T = fiTruckPlan(rows); if(!T.length) return "";
+  const R = fiTruckRows(T), out = [`[차량별 합적] 총 ${T.length}대 (1대 최대 ${FI_TRUCK_MAX}PLT)`];
+  let last = "";
+  R.forEach((o,i)=>{ const k = o.출고일+" "+o.출고시간; if(k!==last){ out.push(`■ ${k}`); last = k; }
+    out.push(`${o.차량} ${o.상차지}${o.입차CODE?` [${String(o.입차CODE).replace(/\n/g,", ")}]`:""} → ${o.도착지} / ${o.PLT}PLT${/^합적/.test(o.합적)?` (${o.합적})`:""}`); out.push(`   ${String(o.비고).replace(/\n/g, "\n   ")}`); });
+  return out.join("\n");
+}
+function fiTruckHtml(rows){   // build 422 (사용자): 엑셀 배차 블록과 같은 양식 — 건마다 한 줄, 차량 · 출고시간 · 도착지 · 차량 합계 · 합적 칸 합침, 차 사이 빈 줄
+  const T = fiTruckPlan(rows); if(!T.length) return "";
+  const R = fiTruckRows(T), nM = R.filter(o=> /^합적/.test(o.합적)).length, tot = T.reduce((s,t)=>s+t.plt,0);
+  const H = ["차량","출고시간","상차지(FC)","입차CODE","도착지","Group Number","PLT","차량 합계","합적","카테.","비고 ※ Group No별 구분 하차"];
+  let body = "";
+  T.forEach((t,ti)=>{
+    if(ti > 0) body += `<tr class="gap"><td colspan="${H.length}"></td></tr>`;
+    const o = R[ti], amMix = t.items.some(x=> x.fromAm), n = t.items.length;
+    const its = t.drops ? t.items.slice().sort((a,b)=> t.drops.indexOf(String(a.r.dest||"").trim()) - t.drops.indexOf(String(b.r.dest||"").trim())) : t.items;
+    const span = new Set(n > 1 ? (t.drops ? [0,7,8] : [0,4,7,8]).concat(amMix ? [] : [1]) : []);
+    its.forEach((x,xi)=>{
+      const cat = fiCatLabel(x.r), gno = fiTruckGno(x.r), dIdx = t.drops ? t.drops.indexOf(String(x.r.dest||"").trim()) : -1;
+      let note = x.unk ? "※PLT 확인" : x.split ? `분할 (전체 ${+x.r.pallets||0}PLT)` : "";
+      if(t.ampmNote) note = [x.fromAm ? "오전 요청분" : "오후 요청분", note].filter(Boolean).join(" · ") + (xi===0 ? `\n※ ${t.ampmNote}` : "");
+      if(n > 1){ const mixed = fiTruckCats(t).length > 1;
+        note = [`${t.drops ? `${dIdx+1}차 ` : ""}${String(x.r.dest||t.dest||"").trim()} 하차 (낙찰 ${fiTruckBno(x)}) / ${gno}${mixed ? " · "+cat+" 구분" : ""}`, note].filter(Boolean).join(" · "); }
+      else if(!note) note = o.비고 || "";
+      { const hv = fiTruckLoadTag(x.r); if(hv) note = [note, hv].filter(Boolean).join(" · "); }   // build 430
+      if(xi===0 && n > 1){ const rw = fiTruckRouteWarn(t); if(rw) note = (note ? note + "\n" : "") + "※ " + rw; }
+      if(xi===0 && n > 1 && fiTruckCap(t) < FI_TRUCK_MAX) note += `\n※ ${(t.drops||[t.dest]).filter(d=> fiDestCap(d) < FI_TRUCK_MAX).join("·")} 11톤 입차 불가 — 작은 차(최대 ${fiTruckCap(t)}PLT)`;
+      const ap = amMix ? (x.fromAm ? "오전 → 오후 배차" : "오후") : o.출고시간, tm = o.출고일 ? `${o.출고일.slice(5)} ${ap}` : ap;
+      const v = [o.차량, tm, x.r._fc||"", String(x.r.bidcode||"").trim(), t.drops ? `${dIdx+1}차 ${x.r.dest}` : o.도착지, gno, x.unk ? "" : x.plt, t.plt, o.합적, cat, note];
+      body += `<tr>` + v.map((val,ci)=>{
+        if(span.has(ci) && xi > 0) return "";
+        const sp = span.has(ci), cls = [ti%2 ? "alt" : "", xi===0 ? "tt" : "", (xi===n-1 || sp) ? "tb" : "", ci===10 ? "l" : "pl", (ci===0||ci===7) ? "bd" : "", ci===10 && /※/.test(note) ? "rd" : ""].filter(Boolean).join(" ");
+        return `<td${sp ? ` rowspan="${n}"` : ""} class="${cls}">${ci===1 ? fiAmPmHtml(String(val)) : escHtml(val==null?"":String(val))}</td>`;
+      }).join("") + `</tr>`;
+    });
+  });
+  return `<b style="font:700 15px 'Malgun Gothic',sans-serif;color:#111">🚚 배차요청서 (합적) — 총 ${T.length}대 · ${tot}PLT</b><table class="fi-trk" style="margin-top:6px"><tr>${H.map(x=>`<th>${escHtml(x)}</th>`).join("")}</tr>${body}</table>`;
+}
+function fiSheet(wb, rows, day){
+  wb.calcProperties = Object.assign(wb.calcProperties||{}, { fullCalcOnLoad:true });
+  const thin = { style:"thin", color:{ argb:"FF000000" } }, border = { top:thin, left:thin, bottom:thin, right:thin }, g = { date:day, rows };
+  const ws = wb.addWorksheet(fiComboSheetName(day)), COLS = fiDispCols(rows), S = fiDispSheetRows(rows); ws.columns = [{ width:3 }].concat(COLS.width.map(w=>({ width:w })));
+  const t = ws.getCell(1, 2); t.value = fiComboTitleCell(COLS, g, 3 + S.length + 1); t.font = { name:"맑은 고딕", size:13, bold:true };
+  [["진행","FF92D050"],["완료","FF9BC2E6"],["미진행",null]].forEach(([tx,c],i)=>{ const cell = ws.getCell(2, 3+i); cell.value = tx; cell.alignment = { horizontal:"center" }; cell.border = border; cell.font = { name:"맑은 고딕", size:10 }; if(c) cell.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:c } }; });
+  COLS.hdr.forEach((tx,i)=>{ const cell = ws.getCell(3, 2+i); cell.value = tx; cell.font = { name:"맑은 고딕", size:10, bold:true }; cell.alignment = { horizontal:"center", vertical:"middle" }; cell.border = border; cell.fill = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFF2F2F2" } }; });
+  let row = 4; S.forEach(o=>{ COLS.keys.forEach((k,ci)=>{ const cell = ws.getCell(row, 2+ci); let v = o[k]; if(k==="NO") v = { formula:"ROW()-3", result: row-3 };
+      if(k==="낙찰일" && /^\d{4}-\d{2}-\d{2}$/.test(v||"")){ const [y,m,d] = v.split("-").map(Number); v = new Date(Date.UTC(y,m-1,d)); cell.numFmt = "yyyy-mm-dd"; }
+      cell.value = v===""||v==null ? null : v; cell.font = { name:"맑은 고딕", size:11 }; cell.alignment = /^(주소|비고|적재물)$/.test(k) ? { horizontal:"left", vertical:"middle", wrapText:true } : { horizontal:"center", vertical:"middle" }; cell.border = border; }); row++; });
+  const upRef = new Map(); fiOrderRows(rows).forEach((r,i)=> upRef.set(r, 4+i)); fiTruckBlock(ws, rows, row + 2, border, upRef); ws.views = [{ state:"frozen", ySplit:3 }];
+}
+return { fiTruckPlan, fiTruckHtml, fiDispSheetRows, fiDispCols, fiComboDateLabel, fiSheet, KT_ADDR };
+})();
+// =====================================================================
+//  b212: 쿠팡 메일 → 출고 목록 → 배차요청서 → (카톡 차량 글) → 센터 통보
+//  실제 메일 283통에서 나온 형태: ① 출고 요청(GroupNumber 표) ② XLG 당일(DG 고정 출고정보) ③ FC · PLT 표 ④ 구분 FC/HUB 표 ⑤ '센터 : · PLT :' 글 ⑥ 일정 정정 회신 ⑦ 출고 불가 · 배차 취소 ⑧ 센터 연락처 표 ⑨ 낙찰 결과 · 고정 인수리스트(출고일정 전)
+//  회신 메일은 인용된 옛 메일까지 조각내어 보낸 시각 순서로 봄 — 같은 건은 늦게 온 메일이 이김
+// =====================================================================
+const FC_CITY = { ANS: "안성", BUC: "부천", CHA: "천안", CHW: "창원", DAE: "대구", DON: "동탄", ECH: "이천", GEW: "금왕", GMH: "김해", GON: "곤지암", GOY: "고양", GWJ: "전남광주", GYS: "경산", HOB: "호법", INC: "인천", KKW: "경기광주", MAJ: "마장", MCN: "목천", PYT: "평택", SAN: "안산", SEL: "서울", SIH: "시흥", WIR: "청주", YAN: "양지", YAS: "양산", YEO: "여주", YON: "용인" };
+const fcKo = c => { const m = String(c).match(/^([A-Z]{3})(\d{1,3})$/); return m && FC_CITY[m[1]] ? FC_CITY[m[1]] + +m[2] : c; };
+const NM_KEY = NT_KEY + "mail", NM_KEEP = 14, nmJ = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") || d; } catch (_) { return d; } };
+const nmLed = () => ({ rows: {}, off: {}, wait: {}, no: {}, code: {}, cat: {}, ...nmJ(NM_KEY, {}) });
+const nmDate = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+function nmWhen(t) {   // 보낸 시각(한국 시각) — '2026년 11월 17일 화요일 오후 8:10' · 'Sent: 2026-11-26 (목) 17:16:46'
+  const m = t.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일\s*(?:\([^)]{1,4}\)|[월화수목금토일]요일)?\s*(오전|오후)?\s*(\d{1,2}):(\d{2})()/) || t.match(/(?:Sent|Date)\s*:\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*(?:\([^)]{1,4}\))?\s*(오전|오후)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/); if (!m) return 0;
+  const h = +m[5] % 12 + (m[4] === "오후" || !m[4] && +m[5] >= 12 ? 12 : 0); return Date.UTC(+m[1], +m[2] - 1, +m[3], h - 9, +m[6], +m[7] || 0);
+}
+function nmParse(text, subj, at0) {   // 메일 한 통 → { segs: [{ at, rows, off, wait }], kind }
+  const all = String(text || "").replace(/[\u00a0\u200b-\u200d\ufeff|]/g, " ").replace(/\r/g, ""), P = all.split(/\n(?=[ \t>]*(?:보낸\s*사람\s*:|-{3,}\s*Original\s*Message|\d{4}년[^\n]{0,120}님이\s*작성\s*:))/);
+  const title = subj || (all.slice(0, 200).match(/\d{2}-\d{2}\s*마감/) || [""])[0], th0 = (title.match(/(\d{2}-\d{2})\s*마감/) || all.match(/제목\s*:[^\n]*?(\d{2}-\d{2})\s*마감/) || [])[1] || "";
+  const cat = x => /damage|파손/i.test(x) ? "FC파손" : /dead\s*wood|데드우드/i.test(x) ? "데드우드" : /orphan|무적/i.test(x) ? "무적재고" : "", fresh = /신선/.test(title), out = [];
+  P.forEach((raw, i) => {
+    const s = raw.replace(/\s+/g, " "), at = i || !at0 ? nmWhen(i ? raw.slice(0, 700) : raw) || (i ? 0 : Date.now()) : at0; if (i && !at || fresh) return;
+    const m0 = s.match(/(\d{1,2})\/(\d{1,2})\s*낙찰\s*물량/), th = m0 ? `${m0[1].padStart(2, "0")}-${m0[2].padStart(2, "0")}` : th0, yr = new Date(at + 324e5).getUTCFullYear(), bd = th ? `${yr}-${th}` : "", g = { at, th, rows: [], off: [], wait: [], no: {}, code: {}, tels: [], cat: cat(title) || cat(s) };
+    const row = o => g.rows.push({ th, bid: bd, ...o });
+    for (const m of s.matchAll(/(\d{4}-\d{2}-\d{2}) (AF[A-Z0-9]{8}) ([A-Z]{1,3})\({1,2}(\d{5,7})\){1,2}_? ?([A-Z]{2,4}\d{1,3}) (\d{5,7}(?: ?- ?[A-Z]{1,2} ?- ?\d{2,4} ?- ?\d{2})?) (\d{1,3}) .{0,30}?(\d{4}-\d{2}-\d{2})(?: ?(오전|오후))?/g))
+      row({ k: `g|${m[6].match(/\d+/)[0]}|${m[5]}|${m[2]}`, bid: m[1], code: m[2], pre: m[3], fc: m[5], grp: m[6].replace(/ /g, ""), plt: +m[7], day: m[8], slot: m[9] || "", note: m[3][0] === "G" && /배차는\s*14시\s*이후/.test(s) ? "14시 이후 배차" : "" });
+    const D = "(\\d{4})[-./](\\d{1,2})[-./](\\d{1,2})(?: ?(오전|오후))?(?: ?(\\d{1,2}):(\\d{2}))?", slot = (a, h, mi) => [a, h ? `${+h}시${+mi ? ` ${mi}분` : ""}` : ""].filter(Boolean).join(" ");
+    for (const m of s.matchAll(new RegExp(`(FC|HUB) ([A-Z]{2,4}\\d{1,3}) (AF[A-Z0-9]{8}) [^\\d]{0,30}?(\\d{1,3}) ${D}`, "g"))) row({ k: `t|${th}|${m[2]}|${m[1]}`, code: m[3], fc: m[2], hub: m[1] === "HUB", plt: +m[4], day: nmDate(m[5], m[6], m[7]), slot: slot(m[8], m[9], m[10]) });
+    const one = s.match(new RegExp(`센터 ?: ?([A-Z]{2,4}\\d{1,3}) PLT ?: ?(\\d{1,3}) 출고 ?요청 ?일자 ?: ?${D}`)), tb = s.match(new RegExp(`출고 ?요청 ?일자 ?: ?${D}(.*)`));
+    if (one) row({ k: `t|${th}|${one[1]}|FC`, fc: one[1], plt: +one[2], day: nmDate(one[3], one[4], one[5]), slot: slot(one[6], one[7], one[8]) });
+    else if (tb && !g.rows.length) for (const m of tb[7].split(/감사합니다/)[0].matchAll(/(?:^| )([A-Z]{2,4}\d{1,3}) (\d{1,3})(?= |$)/g)) row({ k: `t|${th}|${m[1]}|FC`, fc: m[1], plt: +m[2], day: nmDate(tb[1], tb[2], tb[3]), slot: slot(tb[4], tb[5], tb[6]) });
+    if (/배차 ?취소|출고 ?불가(?!합니다 ?No)/.test(s) && !g.rows.length) { const b = s.split(/보낸 사람|감사합니다/)[i ? 1 : 0] || s, L = [...b.matchAll(/(?:\((\d{5,7})\)_?)?\b([A-Z]{3}\d{1,3})\b/g)]; [...new Map(L.map(m => [m[2] + (m[1] || ""), m])).values()].forEach(m => /ellie|yeghil/.test(m[0]) || g.off.push({ fc: m[2], num: m[1] || "", th, text: (b.match(/[^.]*(?:불가|취소)[^.]*/) || [""])[0].trim().slice(0, 90) })); }
+    for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) (AF[A-Z0-9]{8}) (?=킹콩)/g)) g.code[m[1]] = m[2];
+    if (/입금코드/.test(s)) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" ") }); }
+    if (/고정\s*인수\s*리스트/.test(title) && !i) for (const m of s.matchAll(/(AF[A-Z0-9]{8}) [\d,]+ [\d,]+ [\d,]+/g)) g.wait.push({ code: m[1], what: /물|탄산/.test(title) ? "물/탄산수" : /기저귀/.test(title) ? "기저귀/분유" : /XLG/.test(title) ? "XLG" : "고정인수" });
+    if (/주소/.test(s) && /Phone|연락처|담당자/i.test(s)) for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) ([가-힣][^|]{6,90}?) (0?1\d-\d{3,4}-\d{4})/g)) g.tels.push({ fc: fcKo(m[1]), addr: m[2].trim(), tel: m[3].replace(/^1/, "01") });
+    out.push(g);
+  });
+  const h = out[0] || { rows: [], off: [], wait: [] }, r = h.rows[0];
+  return { segs: out, kind: r ? r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : "배차와 무관" };
+}
+const nmCat = r => r.pre ? { S: "물/탄산수", D: "기저귀/분유" }[r.pre] || (r.pre[0] === "G" ? "XL" + (r.pre === "G" ? "G" : r.pre) : "XL" + r.pre) : "";
+function nmDest(R) {   // 하차지: 낙찰금액 엑셀(입금코드 + 센터, 여러 줄이면 PLT 순서대로) → 없으면 파손 · 데드우드 · 기저귀는 진천센터, 나머지는 비워 둠
+  const H = nmJ(NT_KEY + "hb", { rows: [] }).rows, used = {};
+  R.forEach(r => { const b = ntBase(r.from_place), C = H.filter(x => x.code === r.ref_code && (x.fcs.includes(b) || !x.fcs.length && (!x.no || !r.bid_no || String(r.bid_no).endsWith(x.no)))), k = r.ref_code + "|" + b; let to = "";
+    if (C.length && r.ref_code) { const u = used[k] || 0; used[k] = u + (+r.plt_qty || 0); let a = 0; to = (C.find(x => { a += +x.plt || 0; return u < a; }) || C[C.length - 1]).dest; }
+    if (r.to_place && !r.auto) return; if (to) { r.to_place = to; r.auto = "낙찰금액"; } else if (!r.to_place && (!/^XL|^물/.test(r.category || "") || r.category === "기저귀/분유")) { r.to_place = "진천센터"; r.auto = "기본"; } });
+}
+const nmRow = (r, L) => { const cat = nmCat(r) || L.cat[r.th] || "", code = r.code || L.code[r.th + "|" + r.fc] || "", no = L.no[code] || "", fc = fcKo(r.fc) + (r.hub ? "HUB" : "");
+  return { from_place: fc, to_place: "", plt_qty: r.plt, time_slot: r.slot, pickup_addr: "", pickup_contact: "", ref_code: code, group_no: r.grp || "", category: cat, bid_date: r.bid || "", note: [/^XLG/.test(cat) && "센터 최우선 입차가능", r.note].filter(Boolean).join(" · "),
+    bid_no: r.pre === "S" ? "XLS" : r.pre === "D" ? "XLD" : r.pre?.[0] === "G" ? cat : no.length > 1 ? no : [cat, no || (code && code.slice(-1))].filter(Boolean).join(" "), mk: r.k, mat: r.at, ml: 1 }; };
+function nmMerge(docs, L) {   // 메일 여러 통 → 장부(보낸 시각 늦은 것이 이김)
+  const T = new Set(), kinds = {}, moved = [], S = []; docs.forEach(d => { const p = nmParse(d.text, d.subj, d.at); kinds[p.kind] = (kinds[p.kind] || 0) + 1; S.push(...p.segs); });
+  S.sort((a, b) => a.at - b.at).forEach(g => { Object.assign(L.no, g.no); Object.entries(g.code).forEach(([f, c]) => L.code[g.th + "|" + f] = c); if (g.th && g.cat) L.cat[g.th] = g.cat;
+    g.wait.forEach(w => { L.wait[w.code] ||= { ...w, at: g.at }; });
+    g.off.forEach(o => { const k = o.num ? "n|" + o.num + "|" + o.fc : "t|" + g.th + "|" + o.fc; if (!(L.off[k]?.at > g.at)) L.off[k] = { at: g.at, text: o.text, fc: o.fc }; });
+    g.rows.forEach(r => { const o = L.rows[r.k]; T.add(r.k); if (o && o.at > g.at) return; const was = o && o.day !== r.day ? o.day : o?.was || ""; if (o && o.day !== r.day) moved.push(r.k); L.rows[r.k] = { ...r, at: g.at, was: was !== r.day ? was : "" }; }); });
+  const dead = r => { const o = r.grp ? L.off["n|" + r.grp.match(/\d+/)[0] + "|" + r.fc] : L.off["t|" + r.th + "|" + r.fc]; return o && o.at > r.at ? o : null; };
+  Object.values(L.rows).forEach(r => { const o = dead(r); if (o && r.dead !== o.text) { r.dead = o.text || "출고 불가"; T.add(r.k); } else if (!o) delete r.dead; });
+  return { T, kinds, S };
+}
+function nmApply(docs) {
+  const L = nmLed(), { T, kinds, S } = nmMerge(docs, L), cut = addDays(today(), -NM_KEEP), bk = ntBook(); let n = 0, plt = 0, old = 0; const days = {}, from = NT.day;
+  S.forEach(g => g.tels.forEach(t => { const d = ymd(new Date(g.at)), o = bk[t.fc]; if (o && o.day > d) return; if (!o || o.day < d) bk[t.fc] = { tels: [], addr: t.addr, day: d }; if (!bk[t.fc].tels.includes(ntTel(t.tel))) bk[t.fc].tels.push(ntTel(t.tel)); }));
+  localStorage.setItem(NT_KEY + "book", JSON.stringify(bk));
+  T.forEach(k => { const r = L.rows[k]; if (r.day < cut) { old++; return; } (days[r.day] ||= { put: [], del: new Set() })[r.dead ? "x" : "y"] = 1; if (r.dead) { days[r.day].del.add(k); return; } days[r.day].put.push(nmRow(r, L)); if (r.was && r.was >= cut) (days[r.was] ||= { put: [], del: new Set() }).del.add(k); n++; plt += r.plt; });
+  Object.entries(days).forEach(([d, x]) => { const st = ntLoad(d), I = new Map(st.sheet.filter(r => r.mk).map(r => [r.mk, r])); st.sheet = st.sheet.filter(r => !x.del.has(r.mk));
+    x.put.forEach(r => { const o = I.get(r.mk) || st.sheet.find(s => !s.mk && ntBase(s.from_place) === ntBase(r.from_place) && ntIsHub(s.from_place) === ntIsHub(r.from_place) && (r.group_no ? ntGrps(s.group_no)[0] === ntGrps(r.group_no)[0] : s.ref_code && r.ref_code ? s.ref_code === r.ref_code : +s.plt_qty === +r.plt_qty));
+      if (!o) st.sheet.push(r); else if (!o.mk || r.mat > (o.mat || 0)) Object.assign(o, { mk: r.mk, mat: r.mat, plt_qty: r.plt_qty, time_slot: r.time_slot || o.time_slot, note: o.note || r.note }, ...["ref_code", "group_no", "category", "bid_no", "bid_date"].map(k => ({ [k]: o[k] || r[k] }))); else ["ref_code", "category", "bid_no"].forEach(k => { o[k] ||= r[k]; }); });
+    nmDest(st.sheet.filter(r => r.mk)); ntSave(); });
+  const w0 = Date.now() - 6e9; ["wait", "off"].forEach(k => Object.entries(L[k]).forEach(([c, x]) => x.at < w0 && delete L[k][c])); Object.entries(L.rows).forEach(([k, r]) => r.day < addDays(today(), -60) && delete L.rows[k]);
+  try { localStorage.setItem(NM_KEY, JSON.stringify(L)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); }
+  const D = Object.keys(days).filter(d => days[d].put.length).sort(), go = D.find(d => d >= today()) || D[D.length - 1] || from || today(); ntLoad(go); NT.flt = ""; NT.text = "";
+  NT.mail = { kinds, n, plt, old, days: D, total: docs.length }; return NT.mail;
+}
+function nmNotes(day) {   // 이 날짜에 알릴 것: 날짜 바뀜 · 출고 불가 · 아직 출고일정이 안 온 낙찰
+  const L = nmLed(), R = Object.values(L.rows), nm = r => `${fcKo(r.fc)}${r.hub ? "HUB" : ""}${r.grp ? " " + r.grp : ""}`, have = new Set(R.map(r => r.code).concat(Object.values(L.code))), t = Date.now() - 7 * 864e5;
+  return { mv: R.filter(r => r.was && !r.dead && (r.day === day || r.was === day)).map(r => `${nm(r)} — ${dLabel(r.was)} → ${dLabel(r.day)}`), no: R.filter(r => r.dead && r.day === day).map(r => `${nm(r)} — ${r.dead}`),
+    wait: Object.values(L.wait).filter(w => w.at > t && !have.has(w.code)).sort((a, b) => a.at - b.at).map(w => `${w.what} ${w.code}(${dLabel(ymd(new Date(w.at)))})`) };
+}
+// 배차 요청 메뉴용: 메일 글 → 출고요청서 줄. 맨 위(최신) 메일의 건만
+function mailSheet(text, subj, at) {
+  const p = nmParse(text, subj, at), i = p.segs.findIndex(g => g.rows.length); if (i < 0) return ""; const L = nmLed(); nmMerge([{ text, subj, at }], L);
+  const R = p.segs[i].rows.map(r => L.rows[r.k]).filter(r => r && !r.dead).map(r => nmRow(r, L)); nmDest(R); return nmTsv(R, p.segs[i].rows[0].day);
+}
+const nmTsv = (R, day) => { const bk = ntBook(); return ["입차CODE\t낙찰NO\tGroup Number\tPLT수량\t출고일시\tFC\t도착지\t카테.\t비고\t상차지 주소\t연락처", ...R.map(r => { const b = bk[ntBase(r.from_place)] || {}; return [r.ref_code, r.bid_no, r.group_no, r.plt_qty, `${r._day || day} ${r.time_slot}`, r.from_place, r.to_place || "하차지미정", r.category, r.note, r.pickup_addr || b.addr, r.pickup_contact || (b.tels || []).join(" / ")].map(x => String(x ?? "").replace(/[\t\n]/g, " ")).join("\t"); })].join("\n"); };
+// 메일 파일(.eml · .mhtml · .html) · 네이버 메일 묶음(.zip) 읽기 — 글이 앞쪽에 있어 큰 첨부는 건너뜀
+const nmU8 = (b, cs) => { const u = Uint8Array.from(b, c => c.charCodeAt(0)); try { return new TextDecoder(cs || "utf-8").decode(u); } catch (_) { return new TextDecoder().decode(u); } };
+const nmQP = b => b.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))), nmB64 = b => { b = b.replace(/[^A-Za-z0-9+/]/g, ""); return atob(b.slice(0, b.length - b.length % 4) + (b.length % 4 > 1 ? b.slice(-(b.length % 4)) : "")); };
+const nmHdr = v => nmU8(String(v || "").replace(/\?=\s+=\?/g, "?==?").replace(/=\?([\w-]+)\?([BQ])\?([^?]*)\?=/gi, (_, cs, e, t) => { const s = nmU8(/b/i.test(e) ? nmB64(t) : nmQP(t.replace(/_/g, " ")), cs); return [...new TextEncoder().encode(s)].map(c => String.fromCharCode(c)).join(""); }));
+const nmHtml = h => { const D = new DOMParser().parseFromString(h, "text/html"); D.querySelectorAll("script,style,title").forEach(x => x.remove());
+  D.querySelectorAll("td,th").forEach(x => { if (!x.querySelector("table")) { x.textContent = x.textContent.replace(/\s+/g, " ").trim(); } x.after("\t"); }); D.querySelectorAll("br,p,div,tr,li").forEach(x => { x.before("\n"); x.after("\n"); }); return D.body.textContent; };
+function nmEml(raw) {   // raw = 바이트 그대로의 글자(latin1) → { text, subj, at }
+  if (/^\s*</.test(raw)) return { text: nmHtml(nmU8(raw)), subj: "", at: 0 };
+  const hd = src => { const k = src.search(/\r?\n\r?\n/), H = (k < 0 ? src : src.slice(0, k)).replace(/\r?\n[ \t]+/g, " "); return [n => (H.match(new RegExp("^" + n + ":[ \\t]*(.*)$", "im")) || [])[1] || "", k < 0 ? "" : src.slice(k).replace(/^\r?\n\r?\n/, "")]; };
+  const part = (src, dep) => { if (dep > 6) return []; let [h, b] = hd(src); const ct = h("Content-Type") || "text/plain", bd = (ct.match(/boundary="?([^";]+)/i) || [])[1];
+    if (bd) return b.split("--" + bd).slice(1).flatMap(x => part(x.replace(/^\r?\n/, ""), dep + 1));
+    if (!/text\/(html|plain)/i.test(ct) || /attachment/i.test(h("Content-Disposition"))) return []; const en = h("Content-Transfer-Encoding"); b = /quoted/i.test(en) ? nmQP(b) : /base64/i.test(en) ? nmB64(b) : b;
+    const u = nmU8(b, (ct.match(/charset="?([\w-]+)/i) || [])[1]); return [{ html: /html/i.test(ct), u }]; };
+  const [h] = hd(raw), P = part(raw, 0), web = /Blink|Snapshot-Content-Location/i.test(raw.slice(0, 600)), H = P.filter(x => x.html && x.u.length > 40), subj = nmHdr(h("Subject"));
+  const T = H.length ? H.map(x => nmHtml(x.u)) : P.map(x => x.u); return { text: T.sort((a, b) => b.length - a.length)[0] || "", subj, at: web ? 0 : Date.parse(h("Date")) || 0 };
+}
+const nmBin = b => { let r = ""; for (let i = 0; i < b.length; i += 32768) r += String.fromCharCode(...b.subarray(i, i + 32768)); return r; }, NM_MAX = 2e6;
+async function nmZip(f) {   // zip 안의 메일만. 한 통에서 앞 2MB 만 풂
+  const tail = new Uint8Array(await f.slice(Math.max(0, f.size - 66000)).arrayBuffer()); let e = tail.length - 22; while (e >= 0 && !(tail[e] === 80 && tail[e + 1] === 75 && tail[e + 2] === 5 && tail[e + 3] === 6)) e--; if (e < 0) throw new Error("zip 파일이 아닙니다");
+  const V = new DataView(tail.buffer), C = new DataView(await f.slice(V.getUint32(e + 16, true), V.getUint32(e + 16, true) + V.getUint32(e + 12, true)).arrayBuffer()), out = []; let p = 0;
+  while (p + 46 <= C.byteLength && C.getUint32(p, true) === 0x02014b50) { const g = (o, n) => n === 2 ? C.getUint16(p + o, true) : C.getUint32(p + o, true), nl = g(28, 2), nb = new Uint8Array(C.buffer, p + 46, nl), nm = new TextDecoder(g(8, 2) & 0x800 ? "utf-8" : "euc-kr").decode(nb), m = g(10, 2), cs = g(20, 4), off = g(42, 4); p += 46 + nl + g(30, 2) + g(32, 2); if (!/\.(eml|mhtml|mht)$/i.test(nm)) continue;
+    const lh = new DataView(await f.slice(off, off + 30).arrayBuffer()), s = off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true), body = f.slice(s, s + cs), rd = (m === 8 ? body.stream().pipeThrough(new DecompressionStream("deflate-raw")) : body.stream()).getReader(), B = []; let n = 0;
+    while (n < NM_MAX) { const { done, value } = await rd.read(); if (done) break; B.push(value); n += value.length; } rd.cancel().catch(() => {}); const u = new Uint8Array(n); let o = 0; B.forEach(x => { u.set(x, o); o += x.length; }); out.push(nmEml(nmBin(u))); }
+  return out;
+}
+const isMailFile = f => /\.(mhtml|mht|eml|html?|zip)$/i.test(f.name || "");
+const nmDocs = async f => /\.zip$/i.test(f.name) ? nmZip(f) : [nmEml(nmBin(new Uint8Array(await f.slice(0, 4 * NM_MAX).arrayBuffer())))];
+// 낙찰금액 엑셀 '종합' 시트 → 하차지 찾기표. 금액 칸은 읽지 않음, 이 기기에만(최근 45일)
+function nmHb(wb, X) {
+  const C = { bd: ["낙찰일자", "낙찰일", "낙찰날짜"], code: ["입금코드", "입차CODE", "입차코드", "BIDCODE"], fc: ["센터명", "FC", "출고센터"], no: ["NO.", "NO", "낙찰NO"], plt: ["PLT 수량", "PLT수량", "PLT", "파렛트"], dest: ["출고지", "도착지", "하차지"] };
+  for (const sn of [...wb.SheetNames].sort((a, b) => /^종합$/.test(b.trim()) - /^종합$/.test(a.trim()))) { const A = X.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: "", dateNF: "yyyy-mm-dd" }); let M = null; const R = []; let pv = null;
+    A.forEach((a, i) => { if (!M) { if (i > 9) return; const m = {}; a.forEach((c, j) => Object.entries(C).forEach(([k, v]) => { if (m[k] == null && v.includes(String(c).trim())) m[k] = j; })); if (m.code != null && m.fc != null && m.dest != null) M = m; return; }
+      const g = k => M[k] == null ? "" : String(a[M[k]] ?? "").trim(), dest = g("dest").replace(/[(\[]?\s*(착불|선불|택배|직송|직출|퀵)\s*[)\]]?/g, " ").replace(/\s+매장(?=\s|$)/g, "").replace(/\s+/g, " ").trim(); if (!g("fc") && !dest) return; const bd = unlDate(g("bd")); let code = g("code").toUpperCase().replace(/\s/g, ""); if (!/^[A-Z0-9]{6,}$/.test(code)) code = pv && pv.bd === bd && pv.no === g("no") ? pv.code : "";
+      pv = { bd, code, no: g("no"), plt: parseFloat(g("plt").replace(/[^\d.]/g, "")) || 0, fcs: g("fc").split(/[\s,\/]+/).filter(Boolean).map(x => ntBase(fcKo(x.toUpperCase()))), dest }; if (code && dest && bd >= addDays(today(), -45)) R.push(pv); });
+    if (M) return R; } return null;
+}
+// ---- 배차요청서(합적) — 킹콩 사이트의 출고요청서 양식 · 합적 규칙을 그대로 옮긴 KT 엔진 사용
+const nmK = (d, day) => { const t = d.category === "물/탄산수" ? "XLS" : d.category === "기저귀/분유" ? "XLD" : d.category || "", known = /^XL|^임박|^FC파손$|^데드우드$/.test(t), g = String(d.group_no || ""), b = ntBook()[ntBase(d.from_place)] || {}, addr = d.pickup_addr || b.addr || "";
+  if (addr) KT.KT_ADDR[d.from_place] = addr; const own = /파손|데드|무적/.test(t) || !known;
+  return { bidDate: d.bid_date || "", bidcode: d.ref_code || "", number: g.replace(/-.*/, ""), numFull: /-/.test(g) ? g : "", pallets: +d.plt_qty || 0, outboundDate: day, outboundAmPm: (String(d.time_slot).match(/오전|오후/) || [""])[0], outTime: String(d.time_slot || "").replace(/오전|오후/, "").trim(),
+    fc: d.from_place, dest: d.to_place || "", type: known ? t : "FC파손", typeSub: known ? "" : t || " ", bidNo: d.bid_no || "", remark: d.note || "", addr: own ? addr : "", person: "", phone: own ? (d.pickup_contact || (b.tels || []).join(" / ")) : "" }; };
+const nmKs = (st, day) => st.sheet.filter(d => !d.skip).map(d => nmK(d, day));
+const nmTblCss = "table{border-collapse:collapse;font:12px 'Malgun Gothic','맑은 고딕',sans-serif;color:#111;background:#fff}td,th{border:1px solid #444;padding:4px 7px;text-align:center;white-space:pre-line}th{background:#e5e7eb}td.l{text-align:left}tr.gap td{border:0;height:5px;padding:0}td.bd{font-weight:700}td.rd{color:#b91c1c}";
+const nmPrev = K => { const C = KT.fiDispCols(K), use = C.keys.map((k, i) => i).filter(i => !["주소", "담당자", "연락처"].includes(C.keys[i])); return `<div style="background:#fff;padding:14px;width:max-content"><b style="font:700 16px 'Malgun Gothic',sans-serif;color:#111">출고요청서 · ${KT.fiComboDateLabel(K[0].outboundDate)} 출고 · ${K.length}건 · ${K.reduce((a, r) => a + r.pallets, 0)}PLT</b><table style="margin:8px 0 16px"><tr>${use.map(i => `<th>${esc(C.hdr[i])}</th>`).join("")}</tr>${KT.fiDispSheetRows(K).map(o => `<tr>${use.map(i => `<td>${esc(String(o[C.keys[i]] ?? ""))}</td>`).join("")}</tr>`).join("")}</table>${KT.fiTruckHtml(K)}</div>`; };
+async function nmPng(K) {   // 화면 표 → 사진(카톡 붙여넣기용)
+  const box = document.createElement("div"); box.style.cssText = "position:fixed;left:-20000px;top:0"; box.innerHTML = `<style>${nmTblCss.replace(/(^|})([^{}]+)\{/g, (_, a, s) => a + s.split(",").map(x => "#nm-pg " + x).join(",") + "{")}</style><div id="nm-pg">${nmPrev(K)}</div>`; document.body.appendChild(box);
+  try { const n = box.querySelector("#nm-pg"), w = Math.ceil(n.firstChild.offsetWidth) + 2, h = Math.ceil(n.firstChild.offsetHeight) + 2, z = Math.min(2, 15000 / h), x = new XMLSerializer().serializeToString(box);
+    const im = new Image(); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${x.replace(/position:\s*fixed;\s*left:\s*-20000px;\s*top:\s*0(px)?;?/, "")}</foreignObject></svg>`); await im.decode();
+    const c = document.createElement("canvas"); c.width = w * z; c.height = h * z; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.scale(z, z); g.drawImage(im, 0, 0); return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error("사진을 만들지 못했습니다")), "image/png")); } finally { box.remove(); }
+}
+async function nmXlsx(K, day) {
+  const X = await loadExcel(), wb = new X.Workbook(); KT.fiSheet(wb, K, day); const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `출고요청서_${day.replace(/-/g, "")}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function nmCard(st, day) {
+  const M = NT.mail, N = nmNotes(day), R = st.sheet, on = R.filter(d => !d.skip), no = on.filter(d => !d.to_place).length, K = nmKs(st, day), T = K.length ? KT.fiTruckPlan(K) : [], inp = (i, k, v, w, x = "") => `<input class="onb-in" data-rk="${k}" data-ri="${i}" value="${esc(v ?? "")}" style="width:${w}px" ${x}>`;
+  const li = (t, A, c) => A.length ? `<p class="nm-n ${c}"><b>${t}</b> ${A.map(esc).join(" · ")}</p>` : "";
+  return (M ? `<div class="card nm-m"><p style="margin:0"><b>메일 ${M.total}통 읽음</b> — 출고 ${M.n}건 · ${M.plt}PLT${M.old ? ` <span class="muted">(2주 지난 ${M.old}건은 뺌)</span>` : ""}</p><div class="row" style="gap:6px;margin-top:8px">${M.days.map(d => `<button class="btn sm${d === day ? " primary" : ""}" data-nmd="${d}" type="button">${dLabel(d)}</button>`).join("")}</div>
+      <details style="margin-top:6px"><summary class="muted">메일 종류</summary><p class="muted" style="margin:6px 0 0">${Object.entries(M.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}통`).join(" · ")}</p></details></div>` : "")
+    + (N.mv.length || N.no.length || N.wait.length ? `<div class="card nm-al">${li("출고일 바뀜", N.mv, "")}${li("출고 불가", N.no, "rd")}${li("출고일정 메일 아직 안 옴", N.wait, "muted")}</div>` : "")
+    + (R.length ? `<div class="card nm-req"><div class="row" style="justify-content:space-between"><h2>배차요청서 — ${dLabel(day)} · ${on.length}건 ${on.reduce((a, d) => a + (+d.plt_qty || 0), 0)}PLT · 차 ${T.length}대</h2><div class="row" style="gap:6px"><button class="btn sm" id="nm-img" type="button">사진 복사</button><button class="btn sm" id="nm-xl" type="button">엑셀 받기</button><button class="btn sm primary" id="nm-go" type="button">배차 요청 등록</button></div></div>
+      <div class="row" style="gap:6px;margin:8px 0">${no ? `<b class="onb-bad" style="margin:0">하차지 빈 곳 ${no}건</b>` : ""}<input class="onb-in" id="nm-all" list="nm-dl" placeholder="하차지" style="width:130px"><button class="btn sm" id="nm-fill" type="button">빈 곳 모두 채우기</button><label class="btn sm" title="2026_쿠팡 낙찰금액.xlsx — 입금코드 · 센터 · 출고지만 읽음">낙찰금액 엑셀로 채우기<input type="file" id="nm-hb" accept=".xlsx,.xlsm" hidden></label></div><datalist id="nm-dl">${placeOptions(["센터", "매장"])}</datalist>
+      <div class="tbl-wrap" style="max-height:380px"><table class="tbl nm-t"><thead><tr><th title="배차요청서에 넣기">넣기</th><th>상차지</th><th>Group · CODE</th><th>분류</th><th>PLT</th><th>시간</th><th>하차지</th><th>비고</th></tr></thead><tbody>${R.map((d, i) => `<tr${d.skip ? ' style="opacity:.45"' : ""}><td><input type="checkbox" data-rs="${i}" ${d.skip ? "" : "checked"} aria-label="${esc(d.from_place)} 넣기"></td><td><b>${esc(d.from_place)}</b></td><td class="num">${esc(d.group_no || d.ref_code || "")}</td><td>${esc(d.category || "")}</td><td>${inp(i, "plt_qty", d.plt_qty, 52, 'inputmode="numeric" aria-label="PLT"')}</td><td>${inp(i, "time_slot", d.time_slot, 84, 'aria-label="시간"')}</td><td>${inp(i, "to_place", d.to_place, 112, `list="nm-dl" aria-label="하차지" ${d.to_place ? "" : 'placeholder="정해 주세요"'}`)}${d.auto && d.to_place ? `<small class="muted"> ${esc(d.auto)}</small>` : ""}</td><td>${inp(i, "note", d.note, 150, 'aria-label="비고"')}</td></tr>`).join("")}</tbody></table></div>
+      <details class="nm-p" ${NT.pv ? "open" : ""}><summary>합적 결과 보기 — ${T.length}대</summary><div class="tbl-wrap" style="margin-top:8px">${K.length ? nmPrev(K) : ""}</div></details></div>` : "");
+}
+function nmBind(v, st, day, re) {
+  $$("[data-nmd]", v).forEach(b => b.onclick = () => { ntLoad(b.dataset.nmd); NT.flt = ""; re(); }); const pd = $(".nm-p", v); if (pd) pd.ontoggle = () => { NT.pv = pd.open; };
+  $$("[data-rk]", v).forEach(x => x.onchange = () => { const d = st.sheet[+x.dataset.ri], k = x.dataset.rk, t = x.value.trim(); d[k] = k === "plt_qty" ? parseFloat(t) || 0 : t; if (k === "to_place") delete d.auto; ntSave(); re(); });
+  $$("[data-rs]", v).forEach(x => x.onchange = () => { st.sheet[+x.dataset.rs].skip = !x.checked; ntSave(); re(); });
+  const on = (s, f) => { const b = $(s, v); if (b) b.onclick = () => f(b); }, K = () => nmKs(st, day), miss = () => st.sheet.filter(d => !d.skip && !d.to_place).length, ok = () => { if (!K().length) return toast("넣을 건이 없습니다"), false; const n = miss(); return !n || confirm(`하차지가 빈 ${n}건이 있습니다. 그대로 만들까요?`); };
+  on("#nm-fill", () => { const t = $("#nm-all", v).value.trim(); if (!t) return toast("하차지를 먼저 적어 주세요"); st.sheet.forEach(d => { if (!d.skip && !d.to_place) { d.to_place = t; delete d.auto; } }); ntSave(); re(); });
+  on("#nm-img", async () => { if (!ok()) return; const p = nmPng(K()); try { await navigator.clipboard.write([new ClipboardItem({ "image/png": p })]); toast("사진을 복사했습니다 — 배차방에 Ctrl+V"); } catch (_) { try { const a = document.createElement("a"); a.href = URL.createObjectURL(await p); a.download = `배차요청서_${day.replace(/-/g, "")}.png`; a.click(); toast("복사가 막혀 사진 파일로 받았습니다"); } catch (e) { toast(e.message); } } });
+  on("#nm-xl", () => ok() && nmXlsx(K(), day).catch(e => toast(e.message)));
+  on("#nm-go", () => { const n = miss(); if (n) return toast(`하차지가 빈 ${n}건을 먼저 채워 주세요`); const L = st.sheet.filter(d => !d.skip); if (!L.length) return toast("넣을 건이 없습니다"); const t = nmTsv(L, day); S.tab = "new"; render(); const x = $("#imp-text"); x.value = t; $("#imp-read").click(); $(".imp-card").scrollIntoView(); toast("확인하고 [선택한 내용 반영]을 누르면 등록됩니다"); });
+  const h = $("#nm-hb", v); if (h) h.onchange = async () => { const f = h.files[0]; if (!f) return; try { await nmHbLoad(f); re(); } catch (e) { toast(e.message); } };
+}
+async function nmHbLoad(f, wb0) {
+  const X = await loadXlsx(), wb = wb0 || X.read(await f.arrayBuffer(), { type: "array", cellDates: true, dateNF: "yyyy-mm-dd" }), R = nmHb(wb, X); if (!R) throw new Error("입금코드 · 센터명 · 출고지 칸을 찾지 못했습니다"); localStorage.setItem(NT_KEY + "hb", JSON.stringify({ rows: R }));
+  const day = NT.day, L = Object.keys(localStorage).map(k => (k.startsWith(NT_KEY) && k.slice(NT_KEY.length).match(/^\d{4}-\d{2}-\d{2}$/) || [])[0]).filter(Boolean); let n = 0; [...new Set([...L, day])].forEach(d => { const st = ntLoad(d), b = st.sheet.map(r => r.to_place + "|" + r.auto).join(); nmDest(st.sheet); if (st.sheet.map(r => r.to_place + "|" + r.auto).join() !== b) { n++; ntSave(); } }); ntLoad(day);
+  toast(`낙찰금액 ${R.length}줄 읽음 — ${n ? "하차지를 채웠습니다" : "새로 채운 하차지는 없습니다"}`);
+}
 function viewNotice(v) {
   const day = NT.day || today(), st = ntLoad(day), L = ntGroups(day), by = k => k === "new" ? L.filter(g => g.fresh) : L.filter(g => g.st === k);
   if (NT.flt === "new" && !by("new").length) NT.flt = "";
@@ -959,13 +1838,14 @@ function viewNotice(v) {
   const evs = st.evs.filter(e => !e.done && !e.link), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
   v.innerHTML = `<div class="card onb-top"><h2>쿠팡 — 출고지 담당자에게 차량 안내</h2>
     <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label></div>
-    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm,.mhtml,.mht,.eml,.html"><b>출고요청서 엑셀 · 쿠팡 메일</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
+    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm,.zip,.eml,.mhtml,.mht,.html" multiple><b>쿠팡 메일 · 출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "네이버 메일 묶음(.zip) 통째로 가능"}</small></label>
       <label class="onb-drop"><input type="file" id="nt-txt" accept=".txt"><b>카톡 대화 파일(.txt)</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.cars.length ? `차량 ${st.cars.length}대 읽음` : "배차방 대화 내보내기"}</small></label></div>
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 · 쿠팡 메일 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span><span style="flex:1"></span><button class="btn sm danger" id="nt-clear" type="button" ${st.cars.length || st.sheet.length || st.evs.length || L.length || NT.text ? "" : "disabled"}>전체 삭제</button></div></div>
   ${evs.length ? `<div class="card onb-ev"><h2>취소 · 회차 글 ${evs.length}건 — 어느 차인지 골라 주세요</h2>${evs.map(e => `<div class="row onb-line" data-ev="${esc(e.k)}"><span class="muted num">${esc(e.at)}</span><b>${esc(e.text)}</b>
       <select aria-label="차량"><option value="">차량 고르기</option>${st.cars.map((c, i) => [c, i]).filter(([c]) => c.places.some(p => !c.off[p])).reverse().map(([c, i]) => `<option value="${i}" ${e.pick === i ? "selected" : ""}>${esc(c.at)} ${esc(c.plate)} · ${esc(c.places.join(", "))}</option>`).join("")}</select>
       <button class="btn sm" data-evok type="button">이 차 ${e.kind === "return" ? "회차" : "취소"}</button><button class="btn sm ghost" data-evno type="button">넘기기</button></div>`).join("")}</div>` : ""}
+  ${nmCard(st, day)}
   <div class="row onb-bar"><div class="row" style="gap:6px">${[["", "전체", L.length], ...Object.keys(LB).map(k => [k, LB[k][0], by(k).length])].filter(x => !x[0] || x[2]).map(([k, l, n]) => `<button class="btn sm${NT.flt === k ? " primary" : ""}" data-flt="${k}" type="button" aria-pressed="${NT.flt === k}">${l} ${n}</button>`).join("")}</div><span style="flex:1"></span>
     <button class="btn sm" id="nt-xl" type="button" ${rdy.length ? "" : "disabled"}>대량문자 엑셀 ${rdy.length}곳</button><button class="btn sm" id="nt-all" type="button" ${rdy.length ? "" : "disabled"}>${rdy.length}곳 보냄 표시</button></div>
   <div class="onb-grid">${show.map(g => { const i = L.indexOf(g); return `<section class="card onb st-${g.st}${g.fresh ? " fresh" : ""}" data-g="${i}" data-nm="${esc(g.name)}">
@@ -983,30 +1863,29 @@ function viewNotice(v) {
     <div class="row" style="gap:6px"><button class="btn sm" data-cn type="button" ${g.tels[0] ? "" : "disabled"}>번호 복사</button><button class="btn sm" data-cp type="button">통보문 복사</button>${["ready", "redo"].includes(g.st) ? `<button class="btn sm primary" data-sent type="button">보냄 표시</button>` : ""}</div></section>`; }).join("") || `<div class="card empty">${L.length ? "해당하는 센터가 없습니다" : "목록이 비었습니다. 출고요청서 엑셀을 올려 주세요"}</div>`}</div>`;
   ntFitBind(v);
   const re = () => { const y = scrollY; viewNotice(v); scrollTo(0, y); };
+  nmBind(v, st, day, re);
   const take = t => { const r = ntParse(t, day), bt = Date.now(); let n = 0;
     const key = c => [c.plate, c.places.join(","), c.to || "", (c.grps || []).join(",")].join("|"); r.cars.forEach(c => { const o = st.cars.find(x => key(x) === key(c)); if (!o && !c.to && c.places.every(p => st.cars.some(x => x.plate === c.plate && x.places.includes(p)))) return; if (!o) { c.b = bt; st.cars.push(c); n++; } else if (c.at > (o.seen || o.at) && !Object.keys(o.off).length) o.seen = c.at; else if (c.at > o.at && Object.keys(o.off).length) { o.off = {}; o.at = c.at; o.b = bt; n++; } });
     r.evs.forEach(e => st.evs.some(x => x.k === e.k) || st.evs.push(e)); let na = 0; [["says", r.says], ["addrs", r.addrs]].forEach(([k, A]) => { st[k] ||= []; A.forEach(e => { if (!st[k].some(x => x.p === e.p && x.at === e.at && x.a === e.a && x.why === e.why)) { st[k].push(e); na += k === "addrs" ? 1 : 0; } }); }); if (n) { st.batch = bt; NT.flt = "new"; } r.cars.forEach(c => st.cars.forEach(o => { if (o.plate === c.plate && c.at > (o.seen || o.at) && !Object.keys(o.off).length && c.places.some(p => o.places.includes(p))) o.seen = c.at; })); ntSave();
     toast(na && !n ? `상차지 주소 변경 ${na}건 반영` : r.cars.length || r.evs.length ? n ? `신규 배차 ${n}대` : `새로 배차된 차량이 없습니다(이미 넣은 ${r.cars.length}대)` : `${dLabel(day)} 차량 글을 찾지 못했습니다`); NT.text = ""; re(); };
   $("#nt-text", v).oninput = e => { NT.text = e.target.value; if (NT.text) $("#nt-clear", v).disabled = false; };
   $("#nt-day", v).onchange = e => { if (e.target.value) { NT.text = ""; NT.flt = ""; ntLoad(e.target.value); re(); } };
-  $("#nt-read", v).onclick = () => NT.text.trim() ? mailSheet(NT.text) ? takeMail(mailSheet(NT.text)) : take(NT.text) : toast("붙여넣을 내용이 없습니다");
-  const takeMail = tsv => { const R = tsv ? ntReadSheet(tsv) : []; if (!R.length) return toast("메일에서 출고 요청일자 · FC · PLT 표를 찾지 못했습니다");
-    const d2 = R[0].run_date, S2 = ntLoad(d2), same = x => R.some(r => { const a = x.ref_code || "", b = r.ref_code || ""; return x.from_place === r.from_place && (a && b ? a === b : x.ml || +x.plt_qty === +r.plt_qty); }); NT.text = ""; NT.flt = "";   // 같은 CODE(없으면 앞 메일 줄 · 같은 수량)만 새 줄로 바꿈 — 같은 센터의 다른 낙찰건은 그대로
-    S2.sheet = S2.sheet.filter(x => !same(x)).concat(R.map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, ml: 1 })));
-    ntSave(); toast(`메일 — ${dLabel(d2)} 출고 ${R.length}곳 · ${R.reduce((a, r) => a + (r.plt_qty || 0), 0)}PLT 읽음`); re(); };
-  const takeXls = async f => { try { const R = ntReadSheet(await fileToText(f)), bk = ntBook(); let n = 0;
+  $("#nt-read", v).onclick = () => NT.text.trim() ? /출고\s*(?:요청|예정)|GroupNumber|배차\s*취소/i.test(NT.text) && !/\[차주정보\]|\[(?:오전|오후) \d/.test(NT.text) && nmParse(NT.text).segs.some(g => g.rows.length || g.off.length) ? takeMail([{ text: NT.text, subj: "", at: 0 }]) : take(NT.text) : toast("붙여넣을 내용이 없습니다");
+  const takeMail = docs => { const M = nmApply(docs); if (!M.n) toast(M.old ? `2주 지난 출고 ${M.old}건뿐입니다` : "출고 요청이 있는 메일이 아닙니다"); else toast(`메일 ${docs.length}통 — 출고 ${M.n}건 · ${M.plt}PLT`); re(); };
+  const takeXls = async f => { try { if (/낙찰금액/.test(f.name)) { await nmHbLoad(f); return re(); } const R = ntReadSheet(await fileToText(f)), bk = ntBook(), keep = st.sheet.filter(r => r.mk); let n = 0;
       R.slice().sort((a, b) => a.run_date.localeCompare(b.run_date)).forEach(r => { const t = ntTels(r.pickup_contact), b = ntBase(r.from_place); if (t.length && (!bk[b] || bk[b].day <= r.run_date)) { bk[b] = { tels: t, addr: r.pickup_addr || bk[b]?.addr || "", day: r.run_date }; n++; } });
-      localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); st.sheet = R.filter(r => r.run_date === day).map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, src }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no: group_no || (String(src).match(/\b\d{6}-[A-Z]-[\d-]+$/) || [""])[0], category }));
+      localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); const nw = R.filter(r => r.run_date === day).map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, src }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no: group_no || (String(src).match(/\b\d{6}-[A-Z]-[\d-]+$/) || [""])[0], category }));
+      if (nw.length) { nw.forEach(r => { const o = keep.find(m => ntBase(m.from_place) === ntBase(r.from_place) && ntIsHub(m.from_place) === ntIsHub(r.from_place) && (m.group_no ? ntGrps(m.group_no)[0] === ntGrps(r.group_no)[0] : m.ref_code && r.ref_code ? m.ref_code === r.ref_code : +m.plt_qty === +r.plt_qty)); if (o) { keep.splice(keep.indexOf(o), 1); ["mk", "mat", "note", "bid_no", "bid_date"].forEach(k => { r[k] = o[k]; }); if (o.time_slot.startsWith(r.time_slot)) r.time_slot = o.time_slot; if (!r.to_place) r.to_place = o.to_place; } }); st.sheet = nw.concat(keep); }
       ntSave(); toast(`연락처 ${Object.keys(bk).length}곳 · ${dLabel(day)} 출고 ${st.sheet.length}줄 읽음`); re(); } catch (err) { toast("엑셀을 읽지 못했습니다: " + err.message); } };
   const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)), ml = F.filter(isMailFile); if (!F.length) return;
-    if (!xl.length && !tx.length && !ml.length) return toast("엑셀(.xlsx) · 쿠팡 메일(.mhtml · .eml) · 카톡 대화 파일(.txt)만 넣을 수 있습니다");
-    for (const f of ml) { try { takeMail(mailSheet(await fileToText(f)) || await fileToText(f)); } catch (e) { toast("메일을 읽지 못했습니다: " + e.message); } }
+    if (!xl.length && !tx.length && !ml.length) return toast("엑셀(.xlsx) · 쿠팡 메일(.eml · .zip) · 카톡 대화 파일(.txt)만 넣을 수 있습니다");
+    if (ml.length) { const t = toastStay("메일 읽는 중…"); try { const D = []; for (const f of ml) D.push(...await nmDocs(f)); t.remove(); takeMail(D); } catch (e) { t.remove(); toast("메일을 읽지 못했습니다: " + e.message); } }
     for (const f of xl) await takeXls(f); for (const f of tx) { try { take(await f.text()); } catch (e) { toast("파일을 읽지 못했습니다: " + e.message); } } };
   $$(".onb-drop", v).forEach(z => { $("input", z).onchange = e => takeFiles(e.target.files);
     z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("on"); };
     z.ondrop = e => { e.preventDefault(); z.classList.remove("on"); takeFiles(e.dataTransfer.files); }; });
   $("#nt-clear", v).onclick = () => { if (!confirm(`${dLabel(day)} 출고통보 목록을 모두 비울까요? 올린 요청서 · 차량 · 보냄 표시가 지워집니다.`)) return;
-    const old = JSON.stringify(NT.d), txt = NT.text; NT.d = ntEmpty(); NT.text = ""; NT.flt = ""; ntSave(); re();
+    const old = JSON.stringify(NT.d), txt = NT.text; NT.d = ntEmpty(); NT.text = ""; NT.flt = ""; NT.mail = null; ntSave(); re();
     actionToast("모두 지웠습니다", "되돌리기", () => { ntLoad(day); NT.d = JSON.parse(old); NT.text = txt; ntSave(); if (S.tab === "notice") viewNotice($("#view")); }); };
   $$("[data-flt]", v).forEach(b => b.onclick = () => { NT.flt = b.dataset.flt; re(); });
   $$("[data-ev]", v).forEach(r => { const e = st.evs.find(x => x.k === r.dataset.ev); $("[data-evno]", r).onclick = () => { e.done = true; ntSave(); re(); };
@@ -1014,7 +1893,7 @@ function viewNotice(v) {
   $("#nt-xl", v).onclick = () => ntExcel(rdy, day).catch(e => toast(e.message));
   $("#nt-all", v).onclick = async e => { if (!confirm(`${rdy.length}곳을 '보냄'으로 표시할까요? 문자를 실제로 보낸 뒤에 눌러 주세요.`)) return; e.target.disabled = true; try { const n = ntMark(rdy), ns = rdy.map(g => g.name); actionToast(`${n}곳 보냄 표시`, "되돌리기", async () => { try { toast(`${ntUnmark(ntGroups(day).filter(g => ns.includes(g.name)))}곳 표시를 취소했습니다`); } catch (e) { toast(e.message); } }); } catch (err) { toast(err.message); re(); } };
   $$("[data-g]", v).forEach(el => { const g = L[+el.dataset.g], tel = () => $(".onb-tel", el).value.trim(), msg = () => $(".onb-msg", el).value, on = (s, f) => $$(s, el).forEach(b => b.onclick = () => f(b));
-    const keepTel = () => { const t = ntTels(tel())[0]; if (tel() && !t) return toast("휴대폰 번호를 확인해 주세요"); if (t) st.tel[g.name] = t; else delete st.tel[g.name]; ntSave(); re(); };
+    const keepTel = () => { const t = ntTels(tel())[0]; if (tel() && !t) return toast("휴대폰 번호를 확인해 주세요"); if (t) { st.tel[g.name] = t; const bk = ntBook(), o = bk[g.name] || {}; bk[g.name] = { ...o, tels: [t, ...(o.tels || []).filter(x => x !== t)], addr: o.addr || g.addr || "", day: o.day > day ? o.day : day }; try { localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); } catch (_) {} } else delete st.tel[g.name]; ntSave(); re(); };   // b212: 적은 번호는 다음 날도 씀
     $(".onb-tel", el).onchange = keepTel; on("[data-alt]", b => { $(".onb-tel", el).value = b.dataset.alt; keepTel(); });
     $(".onb-msg", el).oninput = e => { st.edit[g.name] = { base: ntText(g, day), text: e.target.value }; ntSave(); };
     on("[data-cn]", async () => { const n = ntTels(tel())[0]; if (!n) return toast("휴대폰 번호를 확인해 주세요"); try { await navigator.clipboard.writeText(n); toast(`${g.name} 번호를 복사했습니다`); } catch (_) { const t = $(".onb-tel", el); t.select(); document.execCommand("copy"); toast("번호를 복사했습니다"); } });
@@ -3643,36 +4522,8 @@ async function learnAliases(learn) {   // 관리자만(지점 표는 관리자 �
   return n;
 }
 // 붙여넣은 글 전체 해석: 출고요청서 표 · 표준 엑셀 · 카톡 요청 · 업체 배차/취소/회차 · 못 읽은 줄
-// b211: 쿠팡 메일(낙찰 물량 파렛트 수량 공유) — 'FC · PLT' 표만 있는 글을 출고요청서 줄로 바꿈. 맨 위(최신) 메일만 읽고, 아래 인용 메일에서는 입차CODE 만 찾음
-const FC_CITY = { ANS: "안성", BUC: "부천", CHA: "천안", CHW: "창원", DAE: "대구", DON: "동탄", ECH: "이천", GEW: "금왕", GMH: "김해", GON: "곤지암", GOY: "고양", GWJ: "전남광주", GYS: "경산", HOB: "호법", INC: "인천", KKW: "경기광주", MAJ: "마장", MCN: "목천", PYT: "평택", SAN: "안산", SEL: "서울", SIH: "시흥", WIR: "청주", YAN: "양지", YAS: "양산", YEO: "여주", YON: "용인" };
-const fcKo = c => { const m = String(c).match(/^([A-Z]{3})(\d{1,2})$/); return m && FC_CITY[m[1]] ? FC_CITY[m[1]] + +m[2] : c; };
-function mailSheet(text) {
-  const t = String(text || "").replace(/[\u00a0\u200b|]/g, " "), i = t.search(/출고\s*요청\s*일자/); if (i < 0) return "";
-  const all = t.slice(i), e = all.search(/보낸\s*사람\s*:|보낸\s*날짜\s*:|-{3,}\s*Original|\nFrom\s*:/i), top = e < 0 ? all : all.slice(0, e), old = e < 0 ? "" : all.slice(e);
-  const d = top.match(/출고\s*요청\s*일자\s*:?\s*(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})일?\s*(?:\([가-힣]\))?\s*((?:오전|오후)?\s*\d{1,2}:\d{2})?/); if (!d) return "";
-  const when = `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")} ${(d[4] || "").trim()}`, bk = ntBook(), out = [];
-  for (const m of top.matchAll(/(?:^|\s)([A-Z]{3}\d{1,2})\s+(\d{1,3}(?:\.\d)?)(?=\s|$)/g)) {
-    const n = fcKo(m[1]), b = bk[n] || {}, code = (old.match(new RegExp(`(?:^|\\s)${m[1]}\\s+([A-Z]{3}\\d{2}[A-Z]\\d{2}[A-Z]{2})(?=\\s)`)) || [])[1] || "";
-    out.push([code, m[2], when, n, "진천센터", b.addr || "", (b.tels || []).join(" / "), n === m[1] ? "센터 이름 확인" : ""].map(x => String(x).replace(/[\t\n]/g, " ")).join("\t"));
-  }
-  return out.length ? ["입차CODE\tPLT수량\t출고일시\tFC\t도착지\t상차지 주소\t연락처\t비고", ...out].join("\n") : "";
-}
-// 저장한 메일 파일(.mhtml · .eml · .html) → 글. 표 칸은 탭, 줄은 줄바꿈
-function mailFileText(raw) {   // raw = 바이트 그대로의 글자(latin1)
-  const dec = (b, cs) => { try { return new TextDecoder(cs || "utf-8").decode(Uint8Array.from(b, c => c.charCodeAt(0))); } catch (_) { return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); } };
-  const plain = h => { const D = new DOMParser().parseFromString(h, "text/html"); D.querySelectorAll("script,style").forEach(x => x.remove());
-    D.querySelectorAll("td,th").forEach(x => { x.textContent = x.querySelector("table") ? x.textContent : x.textContent.replace(/\s+/g, " ").trim(); x.after("\t"); }); D.querySelectorAll("br,p,div,tr,li").forEach(x => x.after("\n")); return D.body.textContent; };
-  const part = (src, dep) => { const k = src.search(/\r?\n\r?\n/); if (k < 0 || dep > 5) return []; const H = src.slice(0, k).replace(/\r?\n[ \t]+/g, " "), h = n => (H.match(new RegExp("^" + n + ":\\s*(.*)$", "im")) || [])[1] || "";
-    const ct = h("Content-Type"), bd = (ct.match(/boundary="?([^";]+)/i) || [])[1]; let b = src.slice(k).replace(/^\r?\n\r?\n/, "");
-    if (bd) return b.split("--" + bd).slice(1).flatMap(x => part(x.replace(/^\r?\n/, ""), dep + 1));
-    if (!/text\/(html|plain)/i.test(ct)) return [];
-    const en = h("Content-Transfer-Encoding"); if (/quoted/i.test(en)) b = b.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))); else if (/base64/i.test(en)) b = atob(b.replace(/[^A-Za-z0-9+/=]/g, ""));
-    const u = dec(b, (ct.match(/charset="?([\w-]+)/i) || [])[1]); return [/html/i.test(ct) ? plain(u) : u]; };
-  return /^\s*</.test(raw) ? plain(dec(raw)) : part(raw, 0).find(x => /출고\s*요청\s*일자/.test(x)) || part(raw, 0).join("\n");
-}
-const isMailFile = f => /\.(mhtml|mht|eml|html?)$/i.test(f.name || "");
 function analyzePaste(text, places, rowsOpen, day) {
-  text = mailSheet(text) || text;
+  if (/출고|파렛/.test(text) && !/^입차CODE\t/.test(text)) text = mailSheet(text) || text;
   // b34: 출고요청서(엑셀 · 사진 여러 장) — 같은 줄이 두 번 들어와도 한 번만, 이미 등록된 그룹넘버는 '이미 등록'으로 빼고 새로 추가된 줄만 등록
   const sheetAll = parseSheetRequests(text, places), seenRaw = new Set();
   const sheetRaw = sheetAll.filter(r => { const k = r.group_no ? [r.run_date, r.group_no, r.from_place, r.to_place].join("|") : r._line; if (seenRaw.has(k)) return false; seenRaw.add(k); return true; });
@@ -3845,7 +4696,7 @@ function importCardHtml() {
     <div class="field"><label for="imp-text" class="hidden">붙여넣을 내용</label><textarea id="imp-text" rows="6" placeholder="[킹콩 기흥 임희숙님] [오후 1:11] 기흥센터-인천점 3plt&#10;기흥센터-청주점 3plt&#10;&#10;또는 출고요청서 표 · 태성 카톡(경기 용인 -> 충남 아산 / [차주정보] … / 그룹넘버 …)"></textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="imp-read" type="button">읽기</button>
       <button class="btn sm" id="imp-guide" type="button">입력 양식 안내</button><a class="btn sm" href="배차요청_양식.xlsx" download>⬇ 엑셀 양식 받기</a>
-      <label class="btn sm primary" style="display:inline-flex;align-items:center">⬆ 엑셀 · 사진 올리기<input type="file" id="imp-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,.mhtml,.mht,.eml,.html,image/*" hidden></label>
+      <label class="btn sm primary" style="display:inline-flex;align-items:center">⬆ 엑셀 · 사진 올리기<input type="file" id="imp-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,.zip,.mhtml,.mht,.eml,.html,image/*" hidden></label>
       <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)">날짜 <input type="date" id="imp-day" style="border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--panel)"></label>
       <span class="muted" id="imp-sum"></span></div>
     <div id="imp-out"></div></div>`;
@@ -5936,7 +6787,7 @@ async function fileToText(f, plain) {
     if (!txt.trim()) throw new Error("빈 엑셀입니다");
     return txt;
   }
-  if (isMailFile(f)) { const b = new Uint8Array(await f.arrayBuffer()); let r = ""; for (let i = 0; i < b.length; i += 32768) r += String.fromCharCode(...b.subarray(i, i + 32768)); const t = mailFileText(r); return mailSheet(t) || t; }
+  if (isMailFile(f)) { const D = await nmDocs(f), T = D.map(d => mailSheet(d.text, d.subj, d.at)).filter(Boolean); if (D.length > 1 && T.length) return T[0].split("\n")[0] + "\n" + [...new Set(T.flatMap(t => t.split("\n").slice(1)))].join("\n"); return T[0] || D[0]?.text || ""; }
   return await f.text();
 }
 // 끌어다 놓기: 카드 어디에 놓아도 됨(브라우저가 파일을 열어버리지 않게)
@@ -6696,6 +7547,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 212, who: ["admin"], t: "[출고통보 › 쿠팡] 쿠팡 메일을 통째로(.zip · .eml) 넣으면 출고 요청만 골라 날짜별로 정리 — 배차요청서(합적) 사진 · 엑셀 · 등록까지 · 일정 정정 · 출고 불가 메일도 반영" },
   { b: 211, who: ["admin"], t: "쿠팡 메일(FC · PLT 표만 온 것)을 그대로 — [배차 요청]에 붙여넣거나 저장한 메일 파일을 놓으면 센터 이름 · 수량 · 출고일 · 입차CODE 를 채워 요청으로, [출고통보 › 쿠팡]에 넣으면 출고 목록으로 읽음" },
   { b: 210, who: ["admin"], t: "개선 요청 메뉴를 맨 위 메뉴줄로 다시 꺼냄" },
   { b: 209, who: ["admin"], t: "[출고통보 › 트레이더스] 대화방에 입금확인증이 올라온 건은 지출결의서에서 자동으로 뺌 · 할 일 줄 · 지난 건 치우기 · 본사 확정번호 요청 양식 — 낸 건이 주차별로 계속 쌓임 · 본사 양식 그대로 엑셀 · 번호 채워 온 파일을 넣으면 자동으로 채움" },
