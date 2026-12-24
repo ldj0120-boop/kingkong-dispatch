@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "231";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "232";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1686,9 +1686,9 @@ const nmMD = (m, d, at) => { const t = new Date(at + 324e5), y = t.getUTCFullYea
 const nmSubj = t => String(t || "").replace(/^\s*(?:(?:re|fw|fwd|recall)\s*[:_]\s*)+/ig, "").replace(/[\s_*]+/g, "");
 function nmEos(raw, s, at) {   // 임박(EOS) 출고 FC 정보 표: No · FC · 센터 · 업체 · BIDCODE · Pallet · 주소 · 담당자 · 연락처 · 운영 특이사항 (칸 순서 두 가지, 표가 깨져 한 줄에 한 칸씩 와도 읽음)
   const TEL = /0\d{1,2}-\d{3,4}-\d{4}/g, FCR = /^[A-Z]{2,4}\d{1,3}(?:CFC|HUB)?$/, C = raw.split(/[\t\n]/).map(x => x.replace(/\s+/g, " ").replace(/^[\s\u3000]+|[\s\u3000]+$/g, "")).filter(Boolean), I = [], out = [];
-  C.forEach((x, i) => { if (FCR.test(x) && /^(\d{5}[A-Z]{2}|[A-Z]{1,2})$/.test(C[i - 1] || "") && C[i - 1] !== "FC" && C.slice(i + 1, i + 5).some(y => /킹콩|kingkong/i.test(y)) && C.slice(i + 1, i + 5).some(y => /^AF[A-Z0-9]{8}$/.test(y))) I.push(i); });
+  C.forEach((x, i) => { if (FCR.test(x) && /^(\d{5}[A-Z]{2}|[A-Z]{1,2})$/.test(C[i - 1] || "") && C[i - 1] !== "FC" && C.slice(i + 1, i + 5).some(y => /킹콩|kingkong/i.test(y)) && C.slice(i + 1, i + 7).some(y => /^AF[A-Z0-9]{8}$/.test(y))) I.push(i); });   /* b232: 데드우드 표는 PLT · 인수가 다음에 입금코드 */
   I.forEach((i, n) => { const L = C.slice(i, n + 1 < I.length ? I[n + 1] - 1 : i + 16), e = L.findIndex(x => /^감사합니다|^길영은|^\[|ZjQ/.test(x)), A = e > 0 ? L.slice(0, e) : L, q = A.findIndex(x => /^\d{1,3}$/.test(x)); if (q < 0) return;
-    const T = A.map((x, k) => k > q && x.match(TEL) ? k : -1).filter(k => k >= 0), a = T.length ? A.slice(q + 1, T[0]) : A.slice(q + 1), ad = a.filter((x, k) => !k || /\d+\s*(층|번|F\b|호)|도크|게이트/.test(x));
+    const T = A.map((x, k) => k > q && x.match(TEL) ? k : -1).filter(k => k >= 0), a = (T.length ? A.slice(q + 1, T[0]) : A.slice(q + 1)).filter(x => !/^[\d,]+$/.test(x) && !/^AF[A-Z0-9]{8}$/.test(x)), ad = a.filter((x, k) => !k || /\d+\s*(층|번|F\b|호)|도크|게이트/.test(x));
     if (!T.length && !/[가-힣]/.test(A[q + 1] || "")) return;
     out.push({ no: C[i - 1], fc: A[0], code: A.find(x => /^AF[A-Z0-9]{8}$/.test(x)), plt: +A[q], addr: ad.join(" "), person: a.filter(x => !ad.includes(x)).join(" "), tels: T.flatMap(k => A[k].match(TEL)), note: T.length ? A.slice(T[T.length - 1] + 1).filter(x => x !== "-").join(" ").slice(0, 120) : "" }); });
   if (!out.length) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]{1,2}) ([A-Z]{2,4}\d{1,3}(?:CFC)?) (?:\S+(?: \S+)? )?킹콩백화점 ?(?:주식회사)? (AF[A-Z0-9]{8}) (?:(?:전라 )?[가-힣A-Z]+\d{1,3}(?:CFC)? )?(\d{1,3}) ([가-힣].{6,90}?) (01\d-\d{3,4}-\d{4})/g)) out.push({ no: m[1], fc: m[2], code: m[3], plt: +m[4], addr: m[5], person: "", tels: [m[6]], note: "" });
@@ -1698,7 +1698,7 @@ function nmEos(raw, s, at) {   // 임박(EOS) 출고 FC 정보 표: No · FC · 
 }
 function nmParse(text, subj, at0, from, tbl) {   // 메일 한 통 → { segs: [{ at, rows, off, wait }], kind }
   const all = String(text || "").replace(/[\u00a0\u200b-\u200d\ufeff]/g, " ").replace(/ ?\| ?/g, "\t").replace(/\r/g, ""), P = all.split(/\n(?=[ \t>]*(?:보낸\s*사람\s*:|-{3,}\s*Original\s*Message|\d{4}년[^\n]{0,120}님이\s*작성\s*:))/);
-  const title = subj || (all.slice(0, 200).match(/\d{2}-\d{2}\s*마감/) || [""])[0], th0 = (title.match(/(\d{2}-\d{2})\s*마감/) || all.match(/제목\s*:[^\n]*?(\d{2}-\d{2})\s*마감/) || [])[1] || "";
+  const title = subj || (all.slice(0, 200).match(/\d{2}-\d{2}\s*마감/) || [""])[0], th0 = (title.match(/(\d{2}-\d{2})\s*마감/) || all.match(/제목\s*:[^\n]*?(\d{2}-\d{2})\s*마감/) || [])[1] || ((title.match(/(\d{1,2})\/(\d{1,2})[^\n]{0,25}?마감/) || []).slice(1, 3).map(x => x.padStart(2, "0")).join("-"));   /* b232: '02/23 Deadwood 마감' 꼴 */
   const cat = x => /damage|파손/i.test(x) ? "FC파손" : /dead\s*wood|데드우드/i.test(x) ? "데드우드" : /orphan|무적/i.test(x) ? "무적재고" : "", fresh = /신선/.test(title), out = [];
   P.forEach((raw, i) => {
     const s = raw.replace(/\s+/g, " "), at = i || !at0 ? nmWhen(i ? raw.slice(0, 700) : raw) || (i ? 0 : Date.now()) : at0; if (i && !at || fresh) return;
@@ -7743,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 232, who: ["admin"], t: "쿠팡 메일: 데드우드 표(구분 · FC · PLT · 인수가 · 입금코드 · 주소)도 읽음" },
   { b: 231, who: ["admin"], t: "쿠팡 메일 .mhtml: 네이버 메뉴 · 광고 그림까지 읽느라 멈춘 듯 느리던 것 고침" },
   { b: 230, who: ["admin"], t: "트레이더스: 전체 삭제 = 표 · 확정번호 목록 바로 지움(되돌리기 가능)" },
   { b: 229, who: ["admin"], t: "쿠팡 메일: 출고 0건이면 왜 그런지 한 줄로 보여 줌" },
