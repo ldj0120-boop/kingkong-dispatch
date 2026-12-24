@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "224";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "225";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2418,14 +2418,14 @@ function viewTraders(v) {
   // 확정리스트 사진: 이미 있는 건(카톡에서 읽은 것)에 확정번호 · 금액을 붙이고, 없으면 새 줄
   const doc = e => { const z = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, nm = e.s?.name || "", src = `리퍼브 확정리스트 사진${e.qty ? ` · ${won(e.qty)}EA` : ""} — 종이와 대조`, x = e.no ? putNo(e.no, e.s) : ""; let r = e.no && R.find(q => q.no === e.no);
     if (!r && !x && nm && e.wd) r = R.filter(q => q.store === nm && !q.no && !q.extra && !q.closed && q.day && trGap(q.day, e.wd) >= -1 && trGap(q.day, e.wd) <= 7).sort((a, b) => Math.abs(trGap(a.day, e.wd)) - Math.abs(trGap(b.day, e.wd)))[0];
-    if (!r && x) { if (x === "dup") z.d = 1; else z.no.push(x); return z; }
+    if (!r && x) { /* b225: 이미 낸 건이어도 줄은 만들되 체크 풀어 둠 — 넣을지는 사람이 고름 */ add({ s: e.s, no: e.no, amt: e.amt, day: e.wd, notes: [src, ...e.notes, x === "dup" ? `이 확정번호(${e.no})는 이미 확정번호 양식(지출결의서 낸 기록)에 있음 — 다시 내려면 체크` : `이미 지출결의서 낸 ${x} 건에 확정번호를 붙였음 — 다시 내려면 체크`] }, { off: true, dg: 1 }); if (x === "dup") z.d = 1; else z.no.push(x); return z; }
     if (!r) { add({ s: e.s, no: e.no, amt: e.amt, day: e.wd, notes: [src, ...e.notes, ...(e.wd ? [`출고일이 리스트에 없어 작업일(${dLabel(e.wd)})로 넣음 — 다르면 고치기`] : []), "PLT가 리스트에 없음 — PLT를 넣거나 카톡을 넣으면 배차 요청이 나옴"] }, { dg: 1 }); z.n = 1; return z; }
     const N = [src, ...e.notes]; let ch = x && x !== "dup"; if (e.no && !r.no) { r.no = e.no; ch = 1; }
     if (e.amt && e.amt !== r.amt) { if (r.paid) N.push(`리스트 금액 ${won(e.amt)}원이 지출결의서에 낸 ${won(r.amt)}원과 다름`); else { if (r.amt) N.push(`금액이 카톡(${won(r.amt)}원)과 달라 리스트 ${won(e.amt)}원으로 바꿈`); r.amt = e.amt; } ch = 1; }
     if (ch) r.notes = [...(r.notes || []).filter(t => !/^리퍼브 확정리스트|^캡처 금액/.test(t)), ...N]; z[ch ? "u" : "d"] = 1; return z; };
   const files = async F => { F = [...F]; for (const f of F.filter(x => /\.xlsx$/i.test(x.name))) { let L = null; try { L = await trReadCf(await f.arrayBuffer(), M); } catch (e) { toast("엑셀을 읽지 못했습니다: " + e.message); return; } if (!L) continue; const G = trGet("log", []); let k = 0; L.forEach(e => { if (trLogAdd(G, e)) k++; }); G.forEach(e => { const r = e.id && R.find(x => x.id === e.id); if (r && e.no) r.no = e.no; }); trPut("log", G); keep(); if (L.length) { const z = L.filter(e => e.no).pop() || L[L.length - 1]; TR.wk = { ym: z.ym, n: z.n }; } toast(L.length ? `확정번호 양식 ${L.length}줄 읽음 · ${k}건 반영` : "양식에 적힌 건이 없습니다"); F = F.filter(x => x !== f); if (!F.length) return live(); } const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
     const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); for (const f of tx.slice()) { const x = await f.text(); if ((x.match(/\[차주정보\]/g) || []).length > 20) { tx.splice(tx.indexOf(f), 1); err.push("이 파일은 더한 · 태성 배차방 대화입니다 — [쿠팡] 쪽에 넣어 주세요"); } } if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
-    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), look = trLook(bm), D = async () => { const e = await trDoc(im[i], M, look.side); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); const z = doc(e), nm = e.s?.name || "점포 못 읽음", dd = e.wd ? " " + dLabel(e.wd) : ""; (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text, info: z.n ? `${nm}${dd} — 새 줄로 넣음` : z.u ? `${nm}${dd} — 있던 줄에 확정번호 · 금액 붙임` : z.no.length ? `${nm}${dd} — 이미 지출결의서 낸 건이라 확정번호만 붙임(새 줄 없음)` : z.d ? `${nm}${dd} — 이미 넣은 확정번호(${e.no}) · 새 줄 없음` : `${nm}${dd} — 읽었지만 맞는 건 없음` }); plus(z); return true; };   /* b224: 사진마다 어떻게 됐는지 */
+    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), look = trLook(bm), D = async () => { const e = await trDoc(im[i], M, look.side); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); const z = doc(e), nm = e.s?.name || "점포 못 읽음", dd = e.wd ? " " + dLabel(e.wd) : ""; (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text, info: z.n ? `${nm}${dd} — 새 줄로 넣음` : z.u ? `${nm}${dd} — 있던 줄에 확정번호 · 금액 붙임` : z.no.length ? `${nm}${dd} — 이미 지출결의서 낸 건 · 줄은 체크 풀어서 넣음` : z.d ? `${nm}${dd} — 이미 있는 확정번호(${e.no}) · 표에서 확인` : `${nm}${dd} — 읽었지만 맞는 건 없음` }); plus(z); return true; };   /* b224: 사진마다 어떻게 됐는지 */
       if (!look.kakao && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (look.kakao && !E.length && await D()) continue;   /* b223: 그림 보고 먼저 고름 — 카톡이면 카톡 읽기, 아니면 확정리스트부터 */ (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
     if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
   TR.files = files; if (!TR.pasteOn) { TR.pasteOn = true; document.addEventListener("paste", e => { if (S.tab !== "traders" || e.defaultPrevented || !e.clipboardData) return; const f = [...e.clipboardData.files].filter(x => /^image\//.test(x.type)); if (f.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); TR.files(f); } }); }
@@ -7738,6 +7738,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 225, who: ["admin"], t: "트레이더스: 읽은 사진은 모두 표에 줄로 — 이미 낸 건은 체크만 풀어 둠" },
   { b: 224, who: ["admin"], t: "트레이더스: 도착지 = 킹콩 매장명 + 주소 · 사진마다 읽은 결과 표시" },
   { b: 223, who: ["admin"], t: "트레이더스 사진 읽기 빨라짐 — 카톡/종이 먼저 가르고 두 번 읽기 동시에" },
   { b: 222, who: ["admin"], t: "[출고통보 › 쿠팡] 쿠팡 메일에 그림으로 붙은 출고표(FC · HUB · PLT · 주소 · Phone)도 읽음 — 출고일 · 입금코드는 메일 글에서 찾아 붙임. 표 캡처만 넣어도 됨" },
