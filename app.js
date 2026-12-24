@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "232";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "233";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1718,7 +1718,7 @@ function nmParse(text, subj, at0, from, tbl) {   // 메일 한 통 → { segs: [
     for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) (AF[A-Z0-9]{8}) (?=킹콩)/g)) g.code[m[1]] = m[2];
     // 낙찰 결과 메일의 '*10/20 입금 및 오전 11:00 출고 요청': 센터별 PLT 는 아직 없지만 출고 날짜는 정해짐
     const wd = s.match(/(\d{1,2})\/(\d{1,2})\s*입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요청/), wDay = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", wSlot = wd ? [wd[5], wd[6]].filter(Boolean).join(" ") : "";
-    if (/입금코드/.test(s) && (g.cat || /EOS|임박/i.test(title + s.slice(0, 300)))) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" "), day: wDay, slot: wSlot }); }
+    if (/입금코드/.test(s)) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; if (g.cat || /EOS|임박/i.test(title + s.slice(0, 300)) || /^AF[B-Z]/.test(m[3])) g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" "), day: wDay, slot: wSlot }); }
     if (/입찰 결과/.test(s)) for (const m of s.matchAll(/\b([A-Z]) (AF[A-Z0-9]{8}) [\d,]{5,} [\d,]{5,}/g)) { g.no[m[2]] ||= m[1]; g.wait.push({ code: m[2], what: "임박 " + m[1] }); }
     if (!g.rows.some(r => r.eos) && /주소/.test(s) && /Phone|연락처|담당자/i.test(s)) for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) ([가-힣][^|]{6,90}?) (0?1\d-\d{3,4}-\d{4})/g)) if (!/주식회사|A[FS][A-Z0-9]{8}|\d{4}-\d{2}-\d{2}/.test(m[2])) g.tels.push({ fc: fcKo(m[1]), addr: m[2].trim(), tel: m[3].replace(/^1/, "01") });
     // 연도가 틀린 출고일(2027-08-06)은 바로잡고 표시
@@ -7743,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 233, who: ["admin"], t: "쿠팡 메일: 제목에 파손이 없는 FC파손 낙찰 결과도 출고 날짜 알림 · 낙찰NO 기억" },
   { b: 232, who: ["admin"], t: "쿠팡 메일: 데드우드 표(구분 · FC · PLT · 인수가 · 입금코드 · 주소)도 읽음" },
   { b: 231, who: ["admin"], t: "쿠팡 메일 .mhtml: 네이버 메뉴 · 광고 그림까지 읽느라 멈춘 듯 느리던 것 고침" },
   { b: 230, who: ["admin"], t: "트레이더스: 전체 삭제 = 표 · 확정번호 목록 바로 지움(되돌리기 가능)" },
