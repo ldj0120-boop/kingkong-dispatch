@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "228";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "229";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1947,10 +1947,12 @@ async function nmPng(K) {   // 화면 표 → 사진(카톡 붙여넣기용)
 async function nmXlsx(K, day) {
   const X = await loadExcel(), wb = new X.Workbook(); KT.fiSheet(wb, K, day); const buf = await wb.xlsx.writeBuffer(), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `출고요청서_${day.replace(/-/g, "")}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+// b229: 메일을 넣었는데 출고 줄이 0건이면 왜 그런지 한 줄로
+const NM_WHY = [[/출고일정 전/, "낙찰 결과 메일이라 센터별 PLT가 아직 없음(FC파손 · 데드우드는 출고 PLT 메일이나 낙찰 파일로 채움)"], [/배차와 무관/, "입금 · 상계 · 정산 문의 메일이라 배차 내용이 없음"], [/XLG|출고 요청|출고일정 정정/, "정기 리퀴 · XLG 출고는 이 화면에서 안 씀"], [/확인할 안내|묻는 메일/, "쿠팡 안내 · 문의만 있음(아래 알림 확인)"], [/배차 취소/, "배차 취소 메일"]];
 function nmCard(st, day) {
   const M = NT.mail, N = nmNotes(day), R = st.sheet, on = R.filter(d => !d.skip), no = on.filter(d => !d.to_place).length, K = nmKs(st, day), T = K.length ? KT.fiTruckPlan(K) : [], inp = (i, k, v, w, x = "") => `<input class="onb-in" data-rk="${k}" data-ri="${i}" value="${esc(v ?? "")}" style="width:${w}px" ${x}>`;
   const li = (t, A, c) => A.length ? `<p class="nm-n ${c}"><b>${t}</b> ${A.map(esc).join(" · ")}</p>` : "";
-  return (M ? `<div class="card nm-m"><p style="margin:0"><b>메일 ${M.total}통 읽음</b> — 출고 ${M.n}건 · ${M.plt}PLT${M.old ? ` <span class="muted">(2주 지난 ${M.old}건은 뺌)</span>` : ""}</p><div class="row" style="gap:6px;margin-top:8px">${M.days.map(d => `<button class="btn sm${d === day ? " primary" : ""}" data-nmd="${d}" type="button">${dLabel(d)}</button>`).join("")}</div>
+  return (M ? `<div class="card nm-m"><p style="margin:0"><b>메일 ${M.total}통 읽음</b> — 출고 ${M.n}건 · ${M.plt}PLT${M.old ? ` <span class="muted">(2주 지난 ${M.old}건은 뺌)</span>` : ""}</p>${M.n ? "" : `<p class="nm-why">출고 줄이 안 생긴 이유 — ${Object.keys(M.kinds).map(k => NM_WHY.find(([re]) => re.test(k))?.[1] || k).filter((x, i, A) => A.indexOf(x) === i).map(esc).join(" · ")}</p>`}<div class="row" style="gap:6px;margin-top:8px">${M.days.map(d => `<button class="btn sm${d === day ? " primary" : ""}" data-nmd="${d}" type="button">${dLabel(d)}</button>`).join("")}</div>
       <details style="margin-top:6px"><summary class="muted">메일 종류</summary><p class="muted" style="margin:6px 0 0">${Object.entries(M.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}통`).join(" · ")}</p></details></div>` : "")
     + (N.mv.length || N.no.length || N.wait.length || N.ad.length || N.tc.length || N.ck.length || N.qt.length || N.say.length ? `<div class="card nm-al">${li("출고일 바뀜", N.mv, "")}${N.ad.map(([n, b]) => { const c = b.pend || b.chg; return `<div class="nm-ad${b.pend ? " rd" : ""}"><p class="nm-n"><b>${esc(n)} ${b.pend ? "주소가 다른 지역으로 왔습니다 — 확인 필요" : "주소 바뀜"}</b> <span class="muted">${esc(c.src || "")} ${dLabel(c.day)}</span><br>${c.from ? `전: ${esc(c.from)}<br>` : ""}새: ${esc(c.to)}</p><div class="row" style="gap:6px">${b.pend ? `<button class="btn sm" data-ada="${esc(n)}" type="button">새 주소가 맞음</button>${b.pend.first ? "" : `<button class="btn sm" data-adk="${esc(n)}" type="button">전 주소 그대로</button>`}` : `<button class="btn sm" data-ado="${esc(n)}" type="button">확인</button><button class="btn sm ghost" data-adb="${esc(n)}" type="button">전 주소로 되돌리기</button>`}</div></div>`; }).join("")}${N.tc.length ? `<p class="nm-n"><b>담당자 번호 바뀜</b> ${N.tc.map(([n, b]) => `${esc(n)}(${esc(b.tchg.g)}) ${esc(b.tchg.from)} → ${esc(b.tchg.to)}`).join(" · ")} <button class="btn sm ghost" id="tc-ok" type="button">확인</button></p>` : ""}${li("출고 불가", N.no, "rd")}${li("다시 볼 것", N.ck, "rd")}${li("수량 바뀜", N.qt, "")}${N.say.map(([k, x]) => `<p class="nm-n${x.ask ? " rd" : ""}"><b>${x.ask ? "답장 필요" : "안내 메일"} ${dLabel(ymd(new Date(x.at)))}</b> ${esc(x.text)} <button class="btn sm ghost" data-say="${esc(k)}" type="button">확인</button></p>`).join("")}${li("출고일정 메일 아직 안 옴", N.wait, "muted")}</div>` : "")
     + (R.length ? `<div class="card nm-req"><div class="row" style="justify-content:space-between"><h2>배차요청서 — ${dLabel(day)} · ${on.length}건 ${on.reduce((a, d) => a + (+d.plt_qty || 0), 0)}PLT · 차 ${T.length}대</h2><div class="row" style="gap:6px"><button class="btn sm" id="nm-img" type="button">사진 복사</button><button class="btn sm" id="nm-xl" type="button">엑셀 받기</button><button class="btn sm primary" id="nm-go" type="button">배차 요청 등록</button></div></div>
@@ -7741,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 229, who: ["admin"], t: "쿠팡 메일: 출고 0건이면 왜 그런지 한 줄로 보여 줌" },
   { b: 228, who: ["admin"], t: "트레이더스: 입차 시간 버튼 늘림(10~15시) · 모두 같은 시간 한 번에" },
   { b: 227, who: ["admin"], t: "트레이더스 사진 읽기 더 빠르게 — 도구 미리 띄움 · 머리글만 읽음 · 동시에 읽기" },
   { b: 226, who: ["admin"], t: "트레이더스: 이미 끝나 숨은 건도 사진 넣으면 표에 다시 보임(체크 풀림)" },
