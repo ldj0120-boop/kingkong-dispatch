@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "214";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "215";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1715,14 +1715,16 @@ function nmParse(text, subj, at0) {   // 메일 한 통 → { segs: [{ at, rows,
     for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) (AF[A-Z0-9]{8}) (?=킹콩)/g)) g.code[m[1]] = m[2];
     // b213: 낙찰 결과 메일의 '*10/20 입금 및 오전 11:00 출고 요청' — 센터별 PLT는 아직 없지만 출고 날짜는 정해짐
     const wd = s.match(/(\d{1,2})\/(\d{1,2})\s*입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요청/) || s.match(/(\d{1,2})\/(\d{1,2})\s*\([^)]{1,3}\)\s*()()(오전|오후)?\s*()출고\s*요청/), wDay = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", wSlot = wd ? [wd[5], wd[6]].filter(Boolean).join(" ") : "";
-    if (/입금코드/.test(s)) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" "), day: wDay, slot: wSlot }); }
-    if (/고정\s*인수\s*리스트/.test(title) && !i) for (const m of s.matchAll(/(AF[A-Z0-9]{8}) [\d,]+ [\d,]+ [\d,]+/g)) g.wait.push({ code: m[1], what: /물|탄산/.test(title) ? "물/탄산수" : /기저귀/.test(title) ? "기저귀/분유" : /XLG/.test(title) ? "XLG" : "고정인수" });
+    if (/입금코드/.test(s) && (g.cat || /EOS|임박/i.test(title + s.slice(0, 300)))) for (const m of s.matchAll(/(\d{5}[A-Z]{2}|\b[A-Z]) (?:([A-Z]{3}\d{1,3}) )?-?[\d,]{5,} -?[\d,]{5,} (AF[A-Z0-9]{8})/g)) { g.no[m[3]] = m[1]; g.wait.push({ code: m[3], what: [m[2] && fcKo(m[2]), m[1]].filter(Boolean).join(" "), day: wDay, slot: wSlot }); }
+    if (false && /고정\s*인수\s*리스트/.test(title) && !i) for (const m of s.matchAll(/(AF[A-Z0-9]{8}) [\d,]+ [\d,]+ [\d,]+/g)) g.wait.push({ code: m[1], what: /물|탄산/.test(title) ? "물/탄산수" : /기저귀/.test(title) ? "기저귀/분유" : /XLG/.test(title) ? "XLG" : "고정인수" });
     if (/주소/.test(s) && /Phone|연락처|담당자/i.test(s) && !(/BIDCODE/.test(s) && /Pallet/i.test(s))) for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) ([가-힣][^|]{6,90}?) (0?1\d-\d{3,4}-\d{4})/g)) g.tels.push({ fc: fcKo(m[1]), addr: m[2].trim(), tel: m[3].replace(/^1/, "01") });
     out.push(g);
   });
   const h = out[0] || { rows: [], off: [], wait: [], msg: [] }, r = h.rows[0];
   return { segs: out, kind: r ? r.eos ? "EOS 출고일정" : r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : h.msg.length ? "센터 정보 · 공지" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : "배차와 무관" };
 }
+// b215: 메일 → 배차요청서는 여러 센터 동시 출고(FC파손 · 데드우드 · 무적재고 · 임박식품)만. XLG · 물/탄산수 · 기저귀 · 정기 리퀴(GroupNumber 표)는 안 씀
+const nmUse = r => r && r.k && r.k[0] !== "g";
 const nmCat = r => r.pre ? { S: "물/탄산수", D: "기저귀/분유" }[r.pre] || (r.pre[0] === "G" ? "XL" + (r.pre === "G" ? "G" : r.pre) : "XL" + r.pre) : "";
 function nmDest(R) {   // 하차지: 낙찰금액 엑셀(입금코드 + 센터, 여러 줄이면 PLT 순서대로) → 없으면 파손 · 데드우드 · 기저귀는 진천센터, 나머지는 비워 둠
   const H = nmJ(NT_KEY + "hb", { rows: [] }).rows, used = {};
@@ -1748,7 +1750,7 @@ function nmApply(docs) {
   const L = nmLed(), { T, kinds, S } = nmMerge(docs, L), cut = addDays(today(), -NM_KEEP), bk = ntBook(); let n = 0, plt = 0, old = 0; const days = {}, from = NT.day;
   S.forEach(g => g.tels.forEach(t => { const d = ymd(new Date(g.at)), o = bk[t.fc]; if (o && o.day > d) return; if (!o || o.day < d) bk[t.fc] = { tels: [], addr: t.addr || o?.addr || "", day: d }; else if (t.addr) bk[t.fc].addr = t.addr; if (!bk[t.fc].tels.includes(ntTel(t.tel))) bk[t.fc].tels.push(ntTel(t.tel)); }));
   localStorage.setItem(NT_KEY + "book", JSON.stringify(bk));
-  T.forEach(k => { const r = L.rows[k]; if (r.day < cut) { old++; return; } (days[r.day] ||= { put: [], del: new Set() })[r.dead ? "x" : "y"] = 1; if (r.dead) { days[r.day].del.add(k); return; } days[r.day].put.push(nmRow(r, L)); if (r.was && r.was >= cut) (days[r.was] ||= { put: [], del: new Set() }).del.add(k); n++; plt += r.plt; });
+  T.forEach(k => { const r = L.rows[k]; if (!nmUse(r)) return; if (r.day < cut) { old++; return; } (days[r.day] ||= { put: [], del: new Set() })[r.dead ? "x" : "y"] = 1; if (r.dead) { days[r.day].del.add(k); return; } days[r.day].put.push(nmRow(r, L)); if (r.was && r.was >= cut) (days[r.was] ||= { put: [], del: new Set() }).del.add(k); n++; plt += r.plt; });
   Object.entries(days).forEach(([d, x]) => { const st = ntLoad(d), I = new Map(st.sheet.filter(r => r.mk).map(r => [r.mk, r])); st.sheet = st.sheet.filter(r => !x.del.has(r.mk));
     x.put.forEach(r => { const o = I.get(r.mk) || st.sheet.find(s => !s.mk && ntBase(s.from_place) === ntBase(r.from_place) && ntIsHub(s.from_place) === ntIsHub(r.from_place) && (r.group_no ? ntGrps(s.group_no)[0] === ntGrps(r.group_no)[0] : s.ref_code && r.ref_code ? s.ref_code === r.ref_code : +s.plt_qty === +r.plt_qty));
       if (!o) st.sheet.push(r); else if (!o.mk || r.mat > (o.mat || 0)) Object.assign(o, { mk: r.mk, mat: r.mat, plt_qty: r.plt_qty, time_slot: r.time_slot || o.time_slot, note: o.note || r.note }, ...["ref_code", "group_no", "category", "bid_no", "bid_date"].map(k => ({ [k]: o[k] || r[k] }))); else ["ref_code", "category", "bid_no"].forEach(k => { o[k] ||= r[k]; }); });
@@ -1759,15 +1761,15 @@ function nmApply(docs) {
   NT.mail = { kinds, n, plt, old, days: D, total: docs.length }; return NT.mail;
 }
 function nmNotes(day) {   // 이 날짜에 알릴 것: 날짜 바뀜 · 출고 불가 · 아직 출고일정이 안 온 낙찰
-  const L = nmLed(), R = Object.values(L.rows), nm = r => `${fcKo(r.fc)}${r.hub ? "HUB" : ""}${r.grp ? " " + r.grp : ""}`, have = new Set(R.map(r => r.code).concat(Object.values(L.code))), t = Date.now() - 7 * 864e5;
+  const L = nmLed(), R = Object.values(L.rows).filter(nmUse), nm = r => `${fcKo(r.fc)}${r.hub ? "HUB" : ""}${r.grp ? " " + r.grp : ""}`, have = new Set(R.map(r => r.code).concat(Object.values(L.code))), t = Date.now() - 7 * 864e5;
   return { mv: R.filter(r => r.was && !r.dead && (r.day === day || r.was === day)).map(r => `${nm(r)} — ${dLabel(r.was)} → ${dLabel(r.day)}`), no: R.filter(r => r.dead && r.day === day).map(r => `${nm(r)} — ${r.dead}`),
     msg: (L.msg || []).filter(m => { const d = ymd(new Date(m.at)); return d >= addDays(day, -2) && d <= day; }).sort((a, b) => a.at - b.at).map(m => `${dLabel(ymd(new Date(m.at)))} ${m.text}`),
     wait: Object.values(L.wait).filter(w => (w.day ? w.day === day : w.at > t) && !have.has(w.code)).sort((a, b) => a.at - b.at).map(w => `${w.what} ${w.code}(${w.day ? `출고 ${dLabel(w.day)}${w.slot ? " " + w.slot : ""} · 센터별 PLT는 낙찰 파일에서` : dLabel(ymd(new Date(w.at)))})`) };
 }
 // 배차 요청 메뉴용: 메일 글 → 출고요청서 줄. 맨 위(최신) 메일의 건만
 function mailSheet(text, subj, at) {
-  const p = nmParse(text, subj, at), i = p.segs.findIndex(g => g.rows.length); if (i < 0) return ""; const L = nmLed(); nmMerge([{ text, subj, at }], L);
-  const R = p.segs[i].rows.map(r => L.rows[r.k]).filter(r => r && !r.dead).map(r => nmRow(r, L)); nmDest(R); return nmTsv(R, p.segs[i].rows[0].day);
+  const p = nmParse(text, subj, at), i = p.segs.findIndex(g => g.rows.some(nmUse)); if (i < 0) return ""; const L = nmLed(); nmMerge([{ text, subj, at }], L);
+  const R = p.segs[i].rows.map(r => L.rows[r.k]).filter(r => r && !r.dead && nmUse(r)).map(r => nmRow(r, L)); nmDest(R); return nmTsv(R, p.segs[i].rows[0].day);
 }
 const nmTsv = (R, day) => { const bk = ntBook(); return ["입차CODE\t낙찰NO\tGroup Number\tPLT수량\t출고일시\tFC\t도착지\t카테.\t비고\t상차지 주소\t연락처", ...R.map(r => { const b = bk[ntBase(r.from_place)] || {}; return [r.ref_code, r.bid_no, r.group_no, r.plt_qty, `${r._day || day} ${r.time_slot}`, r.from_place, r.to_place || "하차지미정", r.category, r.note, r.pickup_addr || b.addr, r.pickup_contact || (b.tels || []).join(" / ")].map(x => String(x ?? "").replace(/[\t\n]/g, " ")).join("\t"); })].join("\n"); };
 // 메일 파일(.eml · .mhtml · .html) · 네이버 메일 묶음(.zip) 읽기 — 글이 앞쪽에 있어 큰 첨부는 건너뜀
@@ -7571,6 +7573,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 215, who: ["admin"], t: "메일 → 배차요청서는 FC파손 · 데드우드 · 임박식품만(XLG · 정기는 뺌)" },
   { b: 214, who: ["admin"], t: "물류비: 채널 골랐을 때 맨 아래 그 기간 전체 물류비 · 점유율 %" },
   { b: 213, who: ["admin"], t: "쿠팡 메일 읽기 보강 — 임박(EOS) 출고표 · 센터 연락처 변경 · 쿠팡 공지(미입차 · 시간) · 출고일 오타" },
   { b: 212, who: ["admin"], t: "[출고통보 › 쿠팡] 쿠팡 메일을 통째로(.zip · .eml) 넣으면 출고 요청만 골라 날짜별로 정리 — 배차요청서(합적) 사진 · 엑셀 · 등록까지 · 일정 정정 · 출고 불가 메일도 반영" },
