@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "210";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "211";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -959,9 +959,9 @@ function viewNotice(v) {
   const evs = st.evs.filter(e => !e.done && !e.link), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
   v.innerHTML = `<div class="card onb-top"><h2>쿠팡 — 출고지 담당자에게 차량 안내</h2>
     <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label></div>
-    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm"><b>출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
+    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm,.mhtml,.mht,.eml,.html"><b>출고요청서 엑셀 · 쿠팡 메일</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "센터 · 수량 · 담당자 번호"}</small></label>
       <label class="onb-drop"><input type="file" id="nt-txt" accept=".txt"><b>카톡 대화 파일(.txt)</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.cars.length ? `차량 ${st.cars.length}대 읽음` : "배차방 대화 내보내기"}</small></label></div>
-    <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
+    <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 · 쿠팡 메일 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span><span style="flex:1"></span><button class="btn sm danger" id="nt-clear" type="button" ${st.cars.length || st.sheet.length || st.evs.length || L.length || NT.text ? "" : "disabled"}>전체 삭제</button></div></div>
   ${evs.length ? `<div class="card onb-ev"><h2>취소 · 회차 글 ${evs.length}건 — 어느 차인지 골라 주세요</h2>${evs.map(e => `<div class="row onb-line" data-ev="${esc(e.k)}"><span class="muted num">${esc(e.at)}</span><b>${esc(e.text)}</b>
       <select aria-label="차량"><option value="">차량 고르기</option>${st.cars.map((c, i) => [c, i]).filter(([c]) => c.places.some(p => !c.off[p])).reverse().map(([c, i]) => `<option value="${i}" ${e.pick === i ? "selected" : ""}>${esc(c.at)} ${esc(c.plate)} · ${esc(c.places.join(", "))}</option>`).join("")}</select>
@@ -989,13 +989,18 @@ function viewNotice(v) {
     toast(na && !n ? `상차지 주소 변경 ${na}건 반영` : r.cars.length || r.evs.length ? n ? `신규 배차 ${n}대` : `새로 배차된 차량이 없습니다(이미 넣은 ${r.cars.length}대)` : `${dLabel(day)} 차량 글을 찾지 못했습니다`); NT.text = ""; re(); };
   $("#nt-text", v).oninput = e => { NT.text = e.target.value; if (NT.text) $("#nt-clear", v).disabled = false; };
   $("#nt-day", v).onchange = e => { if (e.target.value) { NT.text = ""; NT.flt = ""; ntLoad(e.target.value); re(); } };
-  $("#nt-read", v).onclick = () => NT.text.trim() ? take(NT.text) : toast("붙여넣을 내용이 없습니다");
+  $("#nt-read", v).onclick = () => NT.text.trim() ? mailSheet(NT.text) ? takeMail(mailSheet(NT.text)) : take(NT.text) : toast("붙여넣을 내용이 없습니다");
+  const takeMail = tsv => { const R = tsv ? ntReadSheet(tsv) : []; if (!R.length) return toast("메일에서 출고 요청일자 · FC · PLT 표를 찾지 못했습니다");
+    const d2 = R[0].run_date, S2 = ntLoad(d2), same = x => R.some(r => { const a = x.ref_code || "", b = r.ref_code || ""; return x.from_place === r.from_place && (a && b ? a === b : x.ml || +x.plt_qty === +r.plt_qty); }); NT.text = ""; NT.flt = "";   // 같은 CODE(없으면 앞 메일 줄 · 같은 수량)만 새 줄로 바꿈 — 같은 센터의 다른 낙찰건은 그대로
+    S2.sheet = S2.sheet.filter(x => !same(x)).concat(R.map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, ml: 1 })));
+    ntSave(); toast(`메일 — ${dLabel(d2)} 출고 ${R.length}곳 · ${R.reduce((a, r) => a + (r.plt_qty || 0), 0)}PLT 읽음`); re(); };
   const takeXls = async f => { try { const R = ntReadSheet(await fileToText(f)), bk = ntBook(); let n = 0;
       R.slice().sort((a, b) => a.run_date.localeCompare(b.run_date)).forEach(r => { const t = ntTels(r.pickup_contact), b = ntBase(r.from_place); if (t.length && (!bk[b] || bk[b].day <= r.run_date)) { bk[b] = { tels: t, addr: r.pickup_addr || bk[b]?.addr || "", day: r.run_date }; n++; } });
       localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); st.sheet = R.filter(r => r.run_date === day).map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, src }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no: group_no || (String(src).match(/\b\d{6}-[A-Z]-[\d-]+$/) || [""])[0], category }));
       ntSave(); toast(`연락처 ${Object.keys(bk).length}곳 · ${dLabel(day)} 출고 ${st.sheet.length}줄 읽음`); re(); } catch (err) { toast("엑셀을 읽지 못했습니다: " + err.message); } };
-  const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)); if (!F.length) return;
-    if (!xl.length && !tx.length) return toast("엑셀(.xlsx) 또는 카톡 대화 파일(.txt)만 넣을 수 있습니다");
+  const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)), ml = F.filter(isMailFile); if (!F.length) return;
+    if (!xl.length && !tx.length && !ml.length) return toast("엑셀(.xlsx) · 쿠팡 메일(.mhtml · .eml) · 카톡 대화 파일(.txt)만 넣을 수 있습니다");
+    for (const f of ml) { try { takeMail(mailSheet(await fileToText(f)) || await fileToText(f)); } catch (e) { toast("메일을 읽지 못했습니다: " + e.message); } }
     for (const f of xl) await takeXls(f); for (const f of tx) { try { take(await f.text()); } catch (e) { toast("파일을 읽지 못했습니다: " + e.message); } } };
   $$(".onb-drop", v).forEach(z => { $("input", z).onchange = e => takeFiles(e.target.files);
     z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("on"); };
@@ -3638,7 +3643,36 @@ async function learnAliases(learn) {   // 관리자만(지점 표는 관리자 �
   return n;
 }
 // 붙여넣은 글 전체 해석: 출고요청서 표 · 표준 엑셀 · 카톡 요청 · 업체 배차/취소/회차 · 못 읽은 줄
+// b211: 쿠팡 메일(낙찰 물량 파렛트 수량 공유) — 'FC · PLT' 표만 있는 글을 출고요청서 줄로 바꿈. 맨 위(최신) 메일만 읽고, 아래 인용 메일에서는 입차CODE 만 찾음
+const FC_CITY = { ANS: "안성", BUC: "부천", CHA: "천안", CHW: "창원", DAE: "대구", DON: "동탄", ECH: "이천", GEW: "금왕", GMH: "김해", GON: "곤지암", GOY: "고양", GWJ: "전남광주", GYS: "경산", HOB: "호법", INC: "인천", KKW: "경기광주", MAJ: "마장", MCN: "목천", PYT: "평택", SAN: "안산", SEL: "서울", SIH: "시흥", WIR: "청주", YAN: "양지", YAS: "양산", YEO: "여주", YON: "용인" };
+const fcKo = c => { const m = String(c).match(/^([A-Z]{3})(\d{1,2})$/); return m && FC_CITY[m[1]] ? FC_CITY[m[1]] + +m[2] : c; };
+function mailSheet(text) {
+  const t = String(text || "").replace(/[\u00a0\u200b|]/g, " "), i = t.search(/출고\s*요청\s*일자/); if (i < 0) return "";
+  const all = t.slice(i), e = all.search(/보낸\s*사람\s*:|보낸\s*날짜\s*:|-{3,}\s*Original|\nFrom\s*:/i), top = e < 0 ? all : all.slice(0, e), old = e < 0 ? "" : all.slice(e);
+  const d = top.match(/출고\s*요청\s*일자\s*:?\s*(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})일?\s*(?:\([가-힣]\))?\s*((?:오전|오후)?\s*\d{1,2}:\d{2})?/); if (!d) return "";
+  const when = `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")} ${(d[4] || "").trim()}`, bk = ntBook(), out = [];
+  for (const m of top.matchAll(/(?:^|\s)([A-Z]{3}\d{1,2})\s+(\d{1,3}(?:\.\d)?)(?=\s|$)/g)) {
+    const n = fcKo(m[1]), b = bk[n] || {}, code = (old.match(new RegExp(`(?:^|\\s)${m[1]}\\s+([A-Z]{3}\\d{2}[A-Z]\\d{2}[A-Z]{2})(?=\\s)`)) || [])[1] || "";
+    out.push([code, m[2], when, n, "진천센터", b.addr || "", (b.tels || []).join(" / "), n === m[1] ? "센터 이름 확인" : ""].map(x => String(x).replace(/[\t\n]/g, " ")).join("\t"));
+  }
+  return out.length ? ["입차CODE\tPLT수량\t출고일시\tFC\t도착지\t상차지 주소\t연락처\t비고", ...out].join("\n") : "";
+}
+// 저장한 메일 파일(.mhtml · .eml · .html) → 글. 표 칸은 탭, 줄은 줄바꿈
+function mailFileText(raw) {   // raw = 바이트 그대로의 글자(latin1)
+  const dec = (b, cs) => { try { return new TextDecoder(cs || "utf-8").decode(Uint8Array.from(b, c => c.charCodeAt(0))); } catch (_) { return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); } };
+  const plain = h => { const D = new DOMParser().parseFromString(h, "text/html"); D.querySelectorAll("script,style").forEach(x => x.remove());
+    D.querySelectorAll("td,th").forEach(x => { x.textContent = x.querySelector("table") ? x.textContent : x.textContent.replace(/\s+/g, " ").trim(); x.after("\t"); }); D.querySelectorAll("br,p,div,tr,li").forEach(x => x.after("\n")); return D.body.textContent; };
+  const part = (src, dep) => { const k = src.search(/\r?\n\r?\n/); if (k < 0 || dep > 5) return []; const H = src.slice(0, k).replace(/\r?\n[ \t]+/g, " "), h = n => (H.match(new RegExp("^" + n + ":\\s*(.*)$", "im")) || [])[1] || "";
+    const ct = h("Content-Type"), bd = (ct.match(/boundary="?([^";]+)/i) || [])[1]; let b = src.slice(k).replace(/^\r?\n\r?\n/, "");
+    if (bd) return b.split("--" + bd).slice(1).flatMap(x => part(x.replace(/^\r?\n/, ""), dep + 1));
+    if (!/text\/(html|plain)/i.test(ct)) return [];
+    const en = h("Content-Transfer-Encoding"); if (/quoted/i.test(en)) b = b.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))); else if (/base64/i.test(en)) b = atob(b.replace(/[^A-Za-z0-9+/=]/g, ""));
+    const u = dec(b, (ct.match(/charset="?([\w-]+)/i) || [])[1]); return [/html/i.test(ct) ? plain(u) : u]; };
+  return /^\s*</.test(raw) ? plain(dec(raw)) : part(raw, 0).find(x => /출고\s*요청\s*일자/.test(x)) || part(raw, 0).join("\n");
+}
+const isMailFile = f => /\.(mhtml|mht|eml|html?)$/i.test(f.name || "");
 function analyzePaste(text, places, rowsOpen, day) {
+  text = mailSheet(text) || text;
   // b34: 출고요청서(엑셀 · 사진 여러 장) — 같은 줄이 두 번 들어와도 한 번만, 이미 등록된 그룹넘버는 '이미 등록'으로 빼고 새로 추가된 줄만 등록
   const sheetAll = parseSheetRequests(text, places), seenRaw = new Set();
   const sheetRaw = sheetAll.filter(r => { const k = r.group_no ? [r.run_date, r.group_no, r.from_place, r.to_place].join("|") : r._line; if (seenRaw.has(k)) return false; seenRaw.add(k); return true; });
@@ -3807,11 +3841,11 @@ function openEventSheet(d, kind, onSave, { admin = false } = {}) {
 // =====================================================================
 function importCardHtml() {
   return `<div class="card imp-card"><h2>카톡 · 엑셀 붙여넣기로 한 번에</h2>
-    <p class="sub">카톡방 글이나 쿠팡 출고요청서 표를 그대로 복사해 넣으세요. <b>배차 요청</b>(진천센터~이천점 18plt · 출고요청서 줄)과 <b>업체 글</b>(차주정보 · 취소 · 회차 · 변경)을 알아서 나눕니다. 카톡 '대화 내보내기' 파일(.txt)도 열 수 있습니다. <b>출고요청서 엑셀 · 캡처 사진</b>은 이 칸에 끌어다 놓거나, 캡처를 <b>Ctrl+V</b>로 붙여넣거나, '파일 · 사진 열기'로 바로 읽습니다.</p>
+    <p class="sub">카톡방 글이나 쿠팡 출고요청서 표를 그대로 복사해 넣으세요. <b>배차 요청</b>(진천센터~이천점 18plt · 출고요청서 줄)과 <b>업체 글</b>(차주정보 · 취소 · 회차 · 변경)을 알아서 나눕니다. 카톡 '대화 내보내기' 파일(.txt)도 열 수 있습니다. <b>출고요청서 엑셀 · 캡처 사진 · 쿠팡 메일(파렛트 수량 공유)</b>은 이 칸에 끌어다 놓거나, 캡처를 <b>Ctrl+V</b>로 붙여넣거나, '파일 · 사진 열기'로 바로 읽습니다.</p>
     <div class="field"><label for="imp-text" class="hidden">붙여넣을 내용</label><textarea id="imp-text" rows="6" placeholder="[킹콩 기흥 임희숙님] [오후 1:11] 기흥센터-인천점 3plt&#10;기흥센터-청주점 3plt&#10;&#10;또는 출고요청서 표 · 태성 카톡(경기 용인 -> 충남 아산 / [차주정보] … / 그룹넘버 …)"></textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="imp-read" type="button">읽기</button>
       <button class="btn sm" id="imp-guide" type="button">입력 양식 안내</button><a class="btn sm" href="배차요청_양식.xlsx" download>⬇ 엑셀 양식 받기</a>
-      <label class="btn sm primary" style="display:inline-flex;align-items:center">⬆ 엑셀 · 사진 올리기<input type="file" id="imp-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,image/*" hidden></label>
+      <label class="btn sm primary" style="display:inline-flex;align-items:center">⬆ 엑셀 · 사진 올리기<input type="file" id="imp-file" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv,.mhtml,.mht,.eml,.html,image/*" hidden></label>
       <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)">날짜 <input type="date" id="imp-day" style="border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--panel)"></label>
       <span class="muted" id="imp-sum"></span></div>
     <div id="imp-out"></div></div>`;
@@ -5902,6 +5936,7 @@ async function fileToText(f, plain) {
     if (!txt.trim()) throw new Error("빈 엑셀입니다");
     return txt;
   }
+  if (isMailFile(f)) { const b = new Uint8Array(await f.arrayBuffer()); let r = ""; for (let i = 0; i < b.length; i += 32768) r += String.fromCharCode(...b.subarray(i, i + 32768)); const t = mailFileText(r); return mailSheet(t) || t; }
   return await f.text();
 }
 // 끌어다 놓기: 카드 어디에 놓아도 됨(브라우저가 파일을 열어버리지 않게)
@@ -6661,6 +6696,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 211, who: ["admin"], t: "쿠팡 메일(FC · PLT 표만 온 것)을 그대로 — [배차 요청]에 붙여넣거나 저장한 메일 파일을 놓으면 센터 이름 · 수량 · 출고일 · 입차CODE 를 채워 요청으로, [출고통보 › 쿠팡]에 넣으면 출고 목록으로 읽음" },
   { b: 210, who: ["admin"], t: "개선 요청 메뉴를 맨 위 메뉴줄로 다시 꺼냄" },
   { b: 209, who: ["admin"], t: "[출고통보 › 트레이더스] 대화방에 입금확인증이 올라온 건은 지출결의서에서 자동으로 뺌 · 할 일 줄 · 지난 건 치우기 · 본사 확정번호 요청 양식 — 낸 건이 주차별로 계속 쌓임 · 본사 양식 그대로 엑셀 · 번호 채워 온 파일을 넣으면 자동으로 채움" },
   { b: 208, who: ["admin"], t: "[출고통보 › 트레이더스] 지출결의서 엑셀을 열 때 '내용에 문제가 있습니다' 뜨던 것 고침 · 입차 시간 칸(카톡에서 자동) · 낸 묶음에서 엑셀 다시 받기 · [쿠팡] 회차는 대화방 글을 보고 판단(글이 없으면 빼지 않고 확인 필요)" },
