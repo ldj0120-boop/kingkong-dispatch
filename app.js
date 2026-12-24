@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "230";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "231";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1865,7 +1865,7 @@ function nmEml(raw) {   // raw = 바이트 그대로의 글자(latin1) → { tex
     if (/^image\/(png|jpe?g)/i.test(ct) && /base64/i.test(h("Content-Transfer-Encoding")) && b.length > 15000) return [{ u: "", img: b, type: ct.split(";")[0], id: h("Content-ID").replace(/[<>\s]/g, ""), loc: h("Content-Location").trim() }]; if (!/text\/(html|plain)/i.test(ct) || /attachment/i.test(h("Content-Disposition"))) return []; const en = h("Content-Transfer-Encoding"); b = /quoted/i.test(en) ? nmQP(b) : /base64/i.test(en) ? nmB64(b) : b;
     const u = nmU8(b, (ct.match(/charset="?([\w-]+)/i) || [])[1]); return [{ html: /html/i.test(ct), u }]; };
   const [h] = hd(raw), P = part(raw, 0), web = /Blink|Snapshot-Content-Location/i.test(raw.slice(0, 600)), H = P.filter(x => x.html && x.u.length > 40), subj = nmHdr(h("Subject"));
-  const IM = P.filter(x => x.img), T = H.length ? H.map(x => nmHtml(x.u, IM)) : P.map(x => x.u); let t = T.sort((a, b) => b.length - a.length)[0] || "";
+  const IM = P.filter(x => x.img && !(web && /pstatic\.net\/static|naverpa|worksmobile\.net\/static|\/gnb\//i.test(x.loc || ""))), T =   /* b231: 네이버 화면 저장본(.mhtml)의 메뉴 · 광고 그림은 안 읽음(오래 걸리던 원인) */ H.length ? H.map(x => nmHtml(x.u, IM)) : P.map(x => x.u); let t = T.sort((a, b) => b.length - a.length)[0] || "";
   if (web) t = t.replace(/^[\s\S]*이전\s*메일\s*보기\s*다음\s*메일\s*보기/, "").replace(/주고\s*받은\s*메일\s*\d+\s*개[\s\S]*$/, "");   // 네이버 메일 화면의 목록 · 메뉴는 버림
   return { text: t, imgs: IM, subj, from: web ? "" : nmHdr(h("From")), at: web ? 0 : Date.parse(h("Date")) || 0 };
 }
@@ -7743,6 +7743,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 231, who: ["admin"], t: "쿠팡 메일 .mhtml: 네이버 메뉴 · 광고 그림까지 읽느라 멈춘 듯 느리던 것 고침" },
   { b: 230, who: ["admin"], t: "트레이더스: 전체 삭제 = 표 · 확정번호 목록 바로 지움(되돌리기 가능)" },
   { b: 229, who: ["admin"], t: "쿠팡 메일: 출고 0건이면 왜 그런지 한 줄로 보여 줌" },
   { b: 228, who: ["admin"], t: "트레이더스: 입차 시간 버튼 늘림(10~15시) · 모두 같은 시간 한 번에" },
