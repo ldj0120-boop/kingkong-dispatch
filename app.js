@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "235";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "236";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5583,7 +5583,8 @@ function storeRender() {
   const recent = lastOut();
   const TD = storeTodos(), FX = TD.find(x => x.k === ST.focus && !x.go);
   if (FX) { L.length = 0; L.push(...FX.L); }
-  app.innerHTML = `<div class="m">
+  const simple = STORE_SIMPLE();   // b236: 테스트 매장만 단순 화면(시안)
+  app.innerHTML = simple ? storeSimpleHtml(rows, open, fin, L, FX) : `<div class="m">
     <div class="m-head store" data-todo-host="store">${(NOTI.all || []).some(m => m.ack_at || (m.pin_until || "") < today()) ? `<button type="button" class="ntc-past-btn" data-ntcpast>📢 지난 공지 <b>${NOTI.all.filter(m => m.ack_at || (m.pin_until || "") < today()).length}</b></button>` : ""}${storeNoticeHtml()}<div class="st-name">${esc(Store.name)}</div><div class="who st-sub">킹콩백화점 · 우리 매장 · 입고 · 고객 배송${modeTag()}</div>
       ${ST.info?.contact_name || ST.info?.contact_phone ? `<button type="button" class="st-contact" id="s-ct"><span>☎ 입출고 담당</span><b>${esc(ST.info.contact_name || "")} ${esc(ST.info.contact_phone || "")}</b><i>고치기</i></button>` : `<button type="button" class="st-contact need" id="s-ct"><span>☎ 입출고 담당자 연락처</span><b>눌러서 넣어 주세요</b><i>더한물류 · 센터가 연락할 번호</i></button>`}
       ${(() => { const T = ST.rows.filter(d => d.to_place === Store.name && d.run_date === today() && ["assigned", "done"].includes(d.status) && !d.received_at && d.type !== "delivery"); return T.length ? `<div class="st-today">${ICO.truck}<span><b>오늘 들어올 차 ${T.length}대</b> ${T.slice(0, 3).map(d => `${esc(d.from_place)}${d.time_slot ? " " + esc(d.time_slot) : ""} ${d.plt_qty ?? ""}PLT${d.driver_name ? ` · ${esc(d.driver_name)}` : ""}${d.driver_phone ? ` <a href="tel:${esc(phoneDigits(d.driver_phone))}">☎</a>` : ""}`).join(" / ")}${T.length > 3 ? " …" : ""}</span></div>` : ""; })()}
@@ -5600,6 +5601,7 @@ function storeRender() {
     <div class="m-list">${focusBar(FX)}${L.length ? L.map(d => isTote(d) ? storeToteCard(d) : isOut(d) ? storeOutCard(d) : storeDelCard(d)).join("") : `<div class="empty">해당하는 건이 없습니다<br><span class="muted">고객 배송이 필요하면 위의 <b>고객 배송 요청</b></span></div>`}</div>
     <p class="build">build ${BUILD} ${syncChipHtml()}</p></div>`;
   $$("[data-st]").forEach(b => b.onclick = () => { ST.tab = b.dataset.st; ST.focus = null; storeRender(); });
+  $$("[data-sv]").forEach(b => b.onclick = () => { if (b.dataset.sv === "more") { const m = $("#ss-more"); if (m) { m.open = !m.open; m.scrollIntoView({ block: "nearest" }); } return; } ST.sv = b.dataset.sv; storeRender(); window.scrollTo(0, 0); });
   bindTodo(TD, k => { ST.focus = k; storeRender(); }, d => storeOutDetail(d)); moreBind();
   const fxx = $("#focus-x"); if (fxx) fxx.onclick = () => { ST.focus = null; storeRender(); };
   bindBell($("#s-bell"), "store", Store.name, Store.pin);
@@ -5612,10 +5614,43 @@ function storeRender() {
     if (seen !== today) { try { localStorage.setItem(k, today); } catch (e) {} setTimeout(() => { if (!document.querySelector(".sheet")) $("#s-ct")?.click(); }, 600); }
   }
   $("#s-sh").onclick = () => openSupplySite(Store.name);
-  $("#s-del").onclick = () => storeForm(); $("#s-scan").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) storeForm(null, { scan: f }); }; $("#s-inbox").onclick = () => openInbox("store"); $("#s-rcv").onclick = () => openRcvReport();  const stt = $("#s-tote"); if (stt) stt.onclick = () => openToteForm();
-  $$(".m-card").forEach(b => b.onclick = () => { const d = ST.rows.find(x => x.id === +b.dataset.id); isTote(d) ? storeToteDetail(d) : isOut(d) ? storeOutDetail(d) : storeDetail(d); });
+  { const sd = $("#s-del"); if (sd) sd.onclick = () => storeForm(); } $("#s-scan").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) storeForm(null, { scan: f }); }; $("#s-inbox").onclick = () => openInbox("store"); { const sr = $("#s-rcv"); if (sr) sr.onclick = () => openRcvReport(); }  const stt = $("#s-tote"); if (stt) stt.onclick = () => openToteForm();
+  $$(".m-card, .ss-car").forEach(b => b.onclick = () => { const d = ST.rows.find(x => x.id === +b.dataset.id); isTote(d) ? storeToteDetail(d) : isOut(d) ? storeOutDetail(d) : storeDetail(d); });
   bindSyncChip();
   const ta = $("#to-admin"); if (ta) ta.onclick = e => { e.preventDefault(); location.hash = ""; location.reload(); };
+}
+// =====================================================================
+//  b236 — 매장 앱 단순 화면(시안). 테스트 매장(이름에 '테스트')이나 주소 뒤 &simple=1 일 때만
+//  맨 위: 오늘 들어올 차 · PLT → 큰 버튼 3개(입고 사진 · 고객 배송 · 토트 회수) → 오늘 · 내일 차 목록. 나머지는 ⋯ 안
+// =====================================================================
+const STORE_SIMPLE = () => /테스트/.test(Store.name || "") || params.get("simple") === "1";
+function storeSimpleHtml(rows, open, fin, L, FX) {
+  const tm = addDays(today(), 1), mine = d => d.status !== "canceled" && d.status !== "deleted";
+  const inc = ST.rows.filter(d => mine(d) && d.type !== "delivery" && d.to_place === Store.name && !d.received_at && (d.run_date === today() || d.run_date === tm));
+  const dlv = rows.filter(d => mine(d) && !isOut(d) && !isTote(d) && ["requested", "assigned"].includes(d.status));
+  const T0 = inc.filter(d => d.run_date === today()), plt = T0.reduce((a, d) => a + (+d.plt_qty || 0), 0);
+  const line = d => { const tel = d.driver_phone ? phoneDigits(d.driver_phone) : ""; return `<div class="ss-car" data-id="${d.id}" role="button" tabindex="0"><div class="ss-t">${esc(d.time_slot || (d.status === "requested" ? "배차 전" : "-"))}</div><div class="ss-m"><b>${esc(d.from_place || "")}</b><div class="ss-s">${d.plt_qty ?? "?"} PLT${d.vehicle_ton ? ` · ${+d.vehicle_ton}톤` : ""}${d.vehicle_no ? ` · ${esc(d.vehicle_no)}` : ""}${d.status === "requested" ? " · 배차 기다리는 중" : d.driver_name ? ` · ${esc(d.driver_name)}` : ""}</div></div>${tel ? `<a class="ss-tel" href="tel:${esc(tel)}" onclick="event.stopPropagation()">📞 기사</a>` : ""}</div>`; };
+  const dline = d => `<div class="ss-car" data-id="${d.id}" role="button" tabindex="0"><div class="ss-t">${esc(d.time_slot || (d.run_date ? dLabel(d.run_date).replace(/\(.\)/, "") : "-"))}</div><div class="ss-m"><b>고객 배송${d.cargo_note ? " · " + esc(String(d.cargo_note).slice(0, 18)) : ""}</b><div class="ss-s">${esc(d.customer_name || "")} · ${d.status === "requested" ? "접수됨" : "배차됨"}</div></div></div>`;
+  const day = (lab, A) => A.length ? `<div class="ss-day">${lab}</div>${A.map(line).join("")}` : "";
+  const ct = ST.info?.contact_name || ST.info?.contact_phone;
+  const list = ST.sv === "list";
+  return `<div class="m ss">
+    <div class="ss-top"><div><div class="ss-name">${esc(Store.name)}</div><button type="button" class="ss-ct${ct ? "" : " need"}" id="s-ct">☎ ${ct ? `담당 ${esc(ST.info.contact_name || "")} ${esc(ST.info.contact_phone || "")}` : "입출고 담당자 연락처 넣기"}</button>${modeTag()}</div><button type="button" class="ss-dots" data-sv="more" aria-label="더보기">⋯</button></div>
+    ${storeNoticeHtml()}
+    ${list ? `<div class="m-tabs" role="group" aria-label="보기">${[["open", `진행 중 ${open.length}`], ["done", `끝난 요청 ${fin.length}`], ["all", "전체"]].map(([k, l]) => `<button data-st="${k}" aria-pressed="${ST.tab === k}">${l}</button>`).join("")}</div>
+      <div class="m-list">${focusBar(FX)}${L.length ? L.map(d => isTote(d) ? storeToteCard(d) : isOut(d) ? storeOutCard(d) : storeDelCard(d)).join("") : `<div class="empty">해당하는 건이 없습니다</div>`}</div>`
+    : `<div class="ss-hero"><span>오늘 들어올 차</span><b>${T0.length}대<small> · ${plt} PLT</small></b></div>
+    <div class="ss-acts"><button class="ss-a p" id="s-rcv" type="button"><i>📷</i>입고 사진</button><button class="ss-a" id="s-del" type="button"><i>🚚</i>고객 배송</button><button class="ss-a" id="s-tote" type="button"><i>📦</i>토트 회수</button></div>
+    <div class="ss-cars">${day(`오늘 ${dLabel(today())}`, T0)}${day(`내일 ${dLabel(tm)}`, inc.filter(d => d.run_date === tm))}${dlv.length ? `<div class="ss-day">고객 배송 진행 중</div>${dlv.slice(0, 5).map(dline).join("")}` : ""}${inc.length || dlv.length ? "" : `<div class="empty">오늘 · 내일 들어올 차가 없습니다</div>`}</div>`}
+    <details class="ss-more" id="ss-more"><summary>⋯ 더보기</summary><div class="ss-mg">
+      <button class="btn" id="s-inbox" type="button">센터 알림${IN_UNREAD.store ? ` <b class="nav-badge">${IN_UNREAD.store}</b>` : ""}</button>
+      <button class="btn" id="s-sh" type="button">📦 공급전략사이트</button>
+      <label class="btn" for="s-scan">📷 배송 요청서 찍기</label><input type="file" id="s-scan" accept="image/*" capture="environment" hidden>
+      <button class="btn bell" id="s-bell">${bellLabel()}</button><button class="btn" id="s-man">사용 설명서</button>
+      ${(NOTI.all || []).some(m => m.ack_at || (m.pin_until || "") < today()) ? `<button type="button" class="btn" data-ntcpast>📢 지난 공지</button>` : ""}
+      <div id="st-ship" class="ss-ship">${stShipHtml()}</div></div></details>
+    <p class="build">build ${BUILD} ${syncChipHtml()} · 시안 화면</p>
+    <nav class="ss-nav"><button data-sv="today" aria-pressed="${!list}"><i>🏠</i>오늘</button><button data-sv="list" aria-pressed="${list}"><i>📋</i>요청 내역${open.length ? ` <b>${open.length}</b>` : ""}</button><button data-sv="more"><i>⋯</i>더보기</button></nav></div>`;
 }
 const lastOut = () => ST.rows.filter(d => isOut(d) && d.type === "center" && d.status !== "canceled").sort((a, b) => b.id - a.id)[0];
 const OUT_STEPS = [["requested", "요청"], ["assigned", "배차"], ["done", "입고 완료"]];
@@ -7757,6 +7792,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 236, who: ["admin", "store"], t: "매장 앱 단순 화면 시안 — 테스트 매장에만" },
   { b: 235, who: ["admin", "center"], t: "접속 현황 계정별 합계(접속한 날 · 최근 14일) · 물류비 단가 기록(본사 · 센터만)" },
   { b: 234, who: ["admin"], t: "쿠팡 메일: 회신 속 데드우드 표 종류 표시 · '05/22 (금) 출고 요청' 날짜도 읽음" },
   { b: 233, who: ["admin"], t: "쿠팡 메일: 제목에 파손이 없는 FC파손 낙찰 결과도 출고 날짜 알림 · 낙찰NO 기억" },
