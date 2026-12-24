@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "209";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "210";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1401,18 +1401,18 @@ function viewTraders(v) {
   const my = TR.pv = (TR.pv || 0) + 1; [["pay", pay], ["go", go]].forEach(async ([k, L]) => { if (!L.length) return; const box = $(`[data-pv="${k}"]`, v); try { const t = trSheetHtml(await trWb(k, L, M, pday())); if (my !== TR.pv || !box.isConnected) return; const z = Math.min(1, box.clientWidth / (t.w + 6)); box.innerHTML = `<div style="transform:scale(${z});transform-origin:0 0;width:${t.w}px">${t.html}</div>`; box.style.height = Math.ceil(box.firstChild.offsetHeight * z) + 2 + "px"; } catch (e) { box.textContent = "미리보기를 만들지 못했습니다: " + e.message; } });
 }
 
-const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["fb", "개선 요청"], ["access", "접속 현황"]];
+const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["access", "접속 현황"]];   // b210: 개선 요청은 맨 위 메뉴로 다시
 const NT_TABS = [["notice", "쿠팡"], ["traders", "트레이더스"]];   // b204: 출고통보 안에서 거래처별로
 const fbBadge = () => S.fbN ? ` <span class="nav-badge" title="답변 기다리는 개선 요청">${S.fbN}</span>` : "";
 function render() {
-  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["setup", "설정"]];
+  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["fb", "개선 요청"], ["setup", "설정"]];
   const ntG = !EMBED && NT_TABS.some(([k]) => k === S.tab);
   const setG = !EMBED && SET_TABS.some(([k]) => k === S.tab);   // b182: 수정 기록 · 개선 요청 · 접속 현황은 설정 안으로
   app.innerHTML = `
   <div class="top"><div class="top-in">
     <div class="brand"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span>
       <span>킹콩 물류 배차·정산<small>${esc(CFG.COMPANY || "킹콩백화점")} · 쿠팡 · 센터 · 고객배송 통합 대장 <span class="build-pill">build ${BUILD}</span></small></span></div>
-    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) || (k === "notice" && ntG) ? 'aria-current="page"' : ""}>${l}${k === "setup" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
+    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) || (k === "notice" && ntG) ? 'aria-current="page"' : ""}>${l}${k === "fb" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
     <span class="sp"></span>
     <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)" title="기준 월"><input type="month" aria-label="기준 월" id="month" value="${S.month}" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel)"></label>
     ${EMBED ? `<a class="btn sm" href="${location.pathname}#ledger" target="_blank" rel="noopener">배차 앱 전체 열기 ↗</a>` : ""}${fsHtml()}<button class="btn sm bell" id="a-bell">${bellLabel()}</button><button type="button" class="btn sm" data-acct title="다른 매장 · 센터 화면으로">⇄ 계정 전환</button><button class="btn sm" id="man-btn" title="사용 설명서 · 입력 양식 안내">설명서 · 양식</button>
@@ -6661,6 +6661,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 210, who: ["admin"], t: "개선 요청 메뉴를 맨 위 메뉴줄로 다시 꺼냄" },
   { b: 209, who: ["admin"], t: "[출고통보 › 트레이더스] 대화방에 입금확인증이 올라온 건은 지출결의서에서 자동으로 뺌 · 할 일 줄 · 지난 건 치우기 · 본사 확정번호 요청 양식 — 낸 건이 주차별로 계속 쌓임 · 본사 양식 그대로 엑셀 · 번호 채워 온 파일을 넣으면 자동으로 채움" },
   { b: 208, who: ["admin"], t: "[출고통보 › 트레이더스] 지출결의서 엑셀을 열 때 '내용에 문제가 있습니다' 뜨던 것 고침 · 입차 시간 칸(카톡에서 자동) · 낸 묶음에서 엑셀 다시 받기 · [쿠팡] 회차는 대화방 글을 보고 판단(글이 없으면 빼지 않고 확인 필요)" },
   { b: 207, who: ["admin"], t: "[출고통보 › 쿠팡] 대화방의 회차 · 취소 글을 보고 다시 배차된 곳은 마지막 차량만 통보문에 — 앞 차량은 옆에 사유(회차 · 주소 변경 등)와 함께 따로 표시 · 카톡의 상차지 주소 변경도 반영" },
