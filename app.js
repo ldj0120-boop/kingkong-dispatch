@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "221";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "222";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -1696,7 +1696,7 @@ function nmEos(raw, s, at) {   // 임박(EOS) 출고 FC 정보 표: No · FC · 
   const h = s.split(/주소/)[0], y = h.match(/출고 ?일정 ?: ?(\d{4})-(\d{1,2})-(\d{1,2}) ?\(?(오전|오후)?/), M = [...h.matchAll(/(\d{1,2})\/(\d{1,2}) ?\([월화수목금토일]\) ?(오전|오후)?(?= ?출고)|출고 ?일정 ?: ?(\d{1,2})\/(\d{1,2}) ?(?:\([월화수목금토일]\))? ?(오전|오후)?/g)].pop();
   const day = y ? nmDate(y[1], y[2], y[3]) : M ? nmMD(+(M[1] || M[4]), +(M[2] || M[5]), at) : "", slot = (y ? y[4] : M && (M[3] || M[6])) || ""; return out.map(r => ({ ...r, day, slot }));
 }
-function nmParse(text, subj, at0, from) {   // 메일 한 통 → { segs: [{ at, rows, off, wait }], kind }
+function nmParse(text, subj, at0, from, tbl) {   // 메일 한 통 → { segs: [{ at, rows, off, wait }], kind }
   const all = String(text || "").replace(/[\u00a0\u200b-\u200d\ufeff]/g, " ").replace(/ ?\| ?/g, "\t").replace(/\r/g, ""), P = all.split(/\n(?=[ \t>]*(?:보낸\s*사람\s*:|-{3,}\s*Original\s*Message|\d{4}년[^\n]{0,120}님이\s*작성\s*:))/);
   const title = subj || (all.slice(0, 200).match(/\d{2}-\d{2}\s*마감/) || [""])[0], th0 = (title.match(/(\d{2}-\d{2})\s*마감/) || all.match(/제목\s*:[^\n]*?(\d{2}-\d{2})\s*마감/) || [])[1] || "";
   const cat = x => /damage|파손/i.test(x) ? "FC파손" : /dead\s*wood|데드우드/i.test(x) ? "데드우드" : /orphan|무적/i.test(x) ? "무적재고" : "", fresh = /신선/.test(title), out = [];
@@ -1712,7 +1712,9 @@ function nmParse(text, subj, at0, from) {   // 메일 한 통 → { segs: [{ at,
     const one = !g.rows.length && s.match(new RegExp(`센터 ?: ?([A-Z]{2,4}\\d{1,3})[ *·-]*PLT ?: ?(\\d{1,3})[ *·-]*출고 ?요청 ?일자 ?: ?${D}`)), tb = s.match(new RegExp(`출고 ?요청 ?일자 ?: ?${D}(.*)`));
     if (one) row({ k: `t|${th}|${one[1]}|FC`, fc: one[1], plt: +one[2], day: nmDate(one[3], one[4], one[5]), slot: slot(one[6], one[7], one[8]) });
     else if (tb && !g.rows.length) for (const m of tb[7].split(/감사합니다/)[0].matchAll(/(?:^| )([A-Z]{2,4}\d{1,3}) (\d{1,3})(?= |$)/g)) row({ k: `t|${th}|${m[1]}|FC`, fc: m[1], plt: +m[2], day: nmDate(tb[1], tb[2], tb[3]), slot: slot(tb[4], tb[5], tb[6]) });
-    if (/배차 ?취소|출고 ?불가(?!합니다 ?No)/.test(s) && !g.rows.length) { const b = s.split(/보낸 사람|감사합니다/)[i ? 1 : 0] || s, L = [...b.matchAll(/(?:\((\d{5,7})\)_?)?\b([A-Z]{3}\d{1,3})\b/g)]; [...new Map(L.map(m => [m[2] + (m[1] || ""), m])).values()].forEach(m => /ellie|yeghil/.test(m[0]) || g.off.push({ fc: m[2], num: m[1] || "", th, text: (b.match(/[^.]*(?:불가|취소)[^.]*/) || [""])[0].trim().slice(0, 90) })); }
+    const own = i ? /^[\s\S]{0,60}(?:From|보낸\s*사람)\s*:?[^\n]{0,60}(?:킹콩|infokingkong)/.test(raw) : /킹콩|infokingkong/.test(from || "") || /보낸\s*사람\s*킹콩백화점/.test(s);
+    if (own && /출고\s*불가|주소.{0,30}(?:맞는지|아니|잘못)/.test(s)) g.hold = [...new Set((s.split(/감사합니다/)[0].match(/\b(?:[A-Z]{3}|VF|WF|TW)\d{1,3}\b/g) || []))];
+    if (!own && /배차 ?취소|출고 ?불가(?!합니다 ?No)/.test(s) && !g.rows.length) { const b = s.split(/보낸 사람|감사합니다/)[i ? 1 : 0] || s, L = [...b.matchAll(/(?:\((\d{5,7})\)_?)?\b([A-Z]{3}\d{1,3})\b/g)]; [...new Map(L.map(m => [m[2] + (m[1] || ""), m])).values()].forEach(m => /ellie|yeghil/.test(m[0]) || g.off.push({ fc: m[2], num: m[1] || "", th, text: (b.match(/[^.]*(?:불가|취소)[^.]*/) || [""])[0].trim().slice(0, 90) })); }
     for (const m of s.matchAll(/([A-Z]{3}\d{1,3}) (AF[A-Z0-9]{8}) (?=킹콩)/g)) g.code[m[1]] = m[2];
     // 낙찰 결과 메일의 '*10/20 입금 및 오전 11:00 출고 요청': 센터별 PLT 는 아직 없지만 출고 날짜는 정해짐
     const wd = s.match(/(\d{1,2})\/(\d{1,2})\s*입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요청/), wDay = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", wSlot = wd ? [wd[5], wd[6]].filter(Boolean).join(" ") : "";
@@ -1726,11 +1728,22 @@ function nmParse(text, subj, at0, from) {   // 메일 한 통 → { segs: [{ at,
     const lt = s.match(/([A-Z]{3}\d{1,3}) ?센터.{0,40}?(\d{1,2}:\d{2}) ?이후 ?배차/); if (lt) g.late = { fc: lt[1], t: lt[2] };
     out.push(g);
   });
-  const h = out[0] || { rows: [], off: [], wait: [] }, r = h.rows[0];
+  if (tbl) nmPicRows(P, out, tbl, th0, all); { const hd = new Set(out.flatMap(g => g.hold || [])); if (hd.size) out.forEach(g => g.rows.forEach(r => { if (hd.has(r.fc)) { r.hold = 1; } })); }
+  const h = tbl && out.find(g => g.rows.some(r => r.img)) || out[0] || { rows: [], off: [], wait: [] }, r = h.rows[0];
   // 표가 없는 안내 글(출고 가능 여부 · 연락처 · 화재 홀딩 · 메일 오류 …)은 사람이 볼 것으로
   const t0 = (P[0] || "").replace(/\s+/g, " ").split(/감사합니다|길영은|From:|ZjQ/)[0].replace(/^.*?안녕하세요[.,]?\s*/, "").trim(), ask = /가능\s*(?:여부|일정|하신)|O ?\/ ?X/.test(t0 + title) && /출고/.test(t0 + title) && /회신|확인/.test(t0);
   const say = !fresh && !h.rows.length && !h.wait.length && (!from || /coupang/i.test(from)) && !/DG 물량 처리|판매 경로|의견|계약|입금확인증 회신|e-Auction/i.test(title) && t0.length < 1500 && /배차|상차|출고|입차|연락처/.test(t0) && (ask || h.off.length || /[A-Z]{3}\d{1,3}/.test(t0) || /오류|홀딩|취소|연휴|휴무|중단|입차하지/.test(t0)) && !/^쿠팡 담당자입니다 리퀴/.test(t0) ? { text: t0.slice(0, 160), ask } : null;
-  return { segs: out, say, kind: r ? r.eos ? "임박 출고일정(주소 · 담당자 표)" : r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : say ? say.ask ? "출고 가능 여부 묻는 메일" : "확인할 안내" : "배차와 무관" };
+  return { segs: out, say, kind: r ? r.img ? "출고표(그림) — PLT · 주소 · 번호" : r.eos ? "임박 출고일정(주소 · 담당자 표)" : r.k[0] === "g" ? r.pre[0] === "G" ? "XLG 당일 출고" : /^re/i.test(title.trim()) ? "출고일정 정정" : "출고 요청" : /구분/.test(all.slice(0, 900)) && h.rows.length > 1 ? "FC · HUB 출고일정" : "파렛 수량 공유" : h.off.length ? "배차 취소" : tbl && out.some(g => g.pic) ? "센터 연락처 표(그림)" : h.wait.length ? "출고일정 전(낙찰 결과 · 인수리스트)" : say ? say.ask ? "출고 가능 여부 묻는 메일" : "확인할 안내" : "배차와 무관" };
+}
+// 그림 표 → 그 그림이 붙은 메일 토막에: PLT 칸이 있으면 출고 줄, 없으면 센터 주소 · 번호만
+function nmPicRows(P, out, tbl, th0, all) {
+  const LT = {}, S = out.slice().sort((a, b) => a.at - b.at), txt = new Map(); S.forEach(g => txt.set(g, (P.find(p => (nmWhen(p.slice(0, 700)) || 0) === g.at) || "").replace(/\s+/g, " ")));
+  const flat = P.map(p => p.replace(/\s+/g, " ")).reverse(); flat.forEach(s => { for (const m of s.matchAll(/(?:^| )([A-Z]) ([\d,]{5,}) ([\d,]{5,}) ?(AF[A-Z0-9]{8})/g)) LT[m[1]] = m[4]; });   // 글자(C · D) → 입금코드: 나중 메일의 고친 코드가 이김
+  const wd = flat.map(s => s.match(/(\d{1,2})\/(\d{1,2})\s*입금\s*및\s*(?:(\d{1,2})\/(\d{1,2})\s*)?(오전|오후)?\s*(\d{1,2}:\d{2})?\s*출고\s*요청/)).filter(Boolean).pop();
+  Object.entries(tbl).forEach(([i, t]) => { const key = `⟦그림${i}⟧`, pi = P.findIndex(p => p.includes(key)), at = pi < 0 ? 0 : nmWhen(pi ? P[pi].slice(0, 700) : P[pi]) || 0, g = out.find(x => x.at === at) || out[Math.min(Math.max(pi, 0), out.length - 1)]; if (!g) return; g.pic = 1; const yr = new Date(g.at + 324e5).getUTCFullYear(), th = g.th || th0 || nmKst(g.at).slice(5), day = wd ? nmDate(yr, wd[3] || wd[1], wd[4] || wd[2]) : "", slot = wd ? [wd[5], wd[6] && `${+wd[6].split(":")[0]}시${+wd[6].split(":")[1] ? ` ${+wd[6].split(":")[1]}분` : ""}`].filter(Boolean).join(" ") : "", use = new Set();
+    t.rows.forEach(r => { const fc = r.fc; if (r.tel || r.addr) g.tels.push({ fc: fcKo(fc), addr: r.addr, addr2: r.addr2, tel: r.tel, pic: 1 }); if (!t.plt || !r.plt && !r.bad.includes("PLT")) return; let k = `t|${th}|${fc}|${r.hub ? "HUB" : "FC"}`; if (use.has(k)) k += "|" + r.no; use.add(k);
+      g.rows.push({ k, th, bid: th ? `${yr}-${th}` : "", img: 1, no: r.no, code: LT[r.no] || "", fc, hub: r.hub, plt: r.plt, day, slot, addr: r.addr, addr2: r.addr2, tels: r.tel ? [r.tel] : [], sent: nmKst(g.at), dim: r.bad.filter(x => x !== "번호").join(" · ") + (r.bad.includes("번호") ? (r.bad.length > 1 ? " · " : "") + "번호" : "") }); });
+    if (t.plt) { Object.entries(LT).forEach(([l, c]) => { out.forEach(x => { delete x.no[c]; }); }); Object.entries(LT).forEach(([l, c]) => { g.no[c] = l; }); if (!out.some(x => x.cat) && Object.values(LT).some(c => c[2] === "C")) g.cat = "FC파손"; g.th ||= th; } });
 }
 const nmCat = r => r.eos ? "임박" : r.pre ? { S: "물/탄산수", D: "기저귀/분유" }[r.pre] || (r.pre[0] === "G" ? "XL" + (r.pre === "G" ? "G" : r.pre) : "XL" + r.pre) : "";
 function nmDest(R) {   // 하차지: 낙찰금액 엑셀(입금코드 + 센터, 여러 줄이면 PLT 순서대로) → 없으면 파손 · 데드우드 · 기저귀는 진천센터, 나머지는 비워 둠
@@ -1744,38 +1757,40 @@ const nmUse = r => r && r.k && r.k[0] !== "g";
 const nmRow = (r, L) => { const cat = nmCat(r) || L.cat[r.th] || "", code = r.code || L.code[r.th + "|" + r.fc] || "", no = L.no[code] || "", fc = fcKo(r.fc) + (r.hub ? "HUB" : "");
   return { from_place: fc, to_place: "", plt_qty: r.plt, time_slot: r.slot, pickup_addr: r.addr || "", pickup_contact: (r.tels || []).join(" / "), person: r.person || "", ref_code: code, group_no: r.grp || "", category: cat, bid_date: r.bid || "", note: [/^XLG/.test(cat) && "센터 최우선 입차가능", r.note].filter(Boolean).join(" · "),
     bid_no: r.eos ? r.no.length > 2 ? r.no : "임박 " + r.no : r.pre === "S" ? "XLS" : r.pre === "D" ? "XLD" : r.pre?.[0] === "G" ? cat : no.length > 1 ? no : [cat, no || (code && code.slice(-1))].filter(Boolean).join(" "), mk: r.k, mat: r.at, ml: 1 }; };
-const nmChk = r => [r.fix && `출고일 연도가 ${r.fix.slice(0, 4)}로 와서 고침`, r.day < r.sent && `출고일(${dLabel(r.day)})이 메일 보낸 날보다 빠름`, nmGap(r.day, r.sent) > 14 && `출고일이 2주 넘게 남음`, !r.plt && "수량 없음"].filter(Boolean).join(" · ");
+const nmChkA = r => [r.fix && `출고일 연도가 ${r.fix.slice(0, 4)}로 와서 고침`, r.day < r.sent && `출고일(${dLabel(r.day)})이 메일 보낸 날보다 빠름`, nmGap(r.day, r.sent) > 14 && `출고일이 2주 넘게 남음`, !r.plt && "수량 없음", r.nod && "메일에 출고일이 없어 화면 날짜로 넣음", r.newA && "처음 보는 센터 — 주소를 그림과 대조", r.hold && "주소 · 출고 문제를 물은 센터 — 답 확인", r.dim && `그림이 흐림: ${r.dim}`].filter(Boolean), nmChk = r => nmChkA(r).join(" · ");
 function nmMerge(docs, L) {   // 메일 여러 통 → 장부(보낸 시각 늦은 것이 이김)
-  const T = new Set(), kinds = {}, moved = [], S = []; docs.forEach(d => { const p = nmParse(d.text, d.subj, d.at, d.from), at = d.at || p.segs[0]?.at || Date.now(), sk = nmSubj(d.subj); if (d.from && !/coupang/i.test(d.from)) { if (sk && !(L.re[sk] > at)) L.re[sk] = at; } else if (p.say) { const k = sk + "|" + at; L.say[k] ||= { at, sk, ...p.say }; } kinds[p.kind] = (kinds[p.kind] || 0) + 1; S.push(...p.segs); });
+  const T = new Set(), kinds = {}, moved = [], S = []; docs.forEach(d => { const p = nmParse(d.text, d.subj, d.at, d.from, d.tbl), at = d.at || p.segs[0]?.at || Date.now(), sk = nmSubj(d.subj); if (d.from && !/coupang/i.test(d.from)) { if (sk && !(L.re[sk] > at)) L.re[sk] = at; } else if (p.say) { const k = sk + "|" + at; L.say[k] ||= { at, sk, ...p.say }; } kinds[p.kind] = (kinds[p.kind] || 0) + 1; S.push(...p.segs); });
   S.sort((a, b) => a.at - b.at).forEach(g => { Object.assign(L.no, g.no); Object.entries(g.code).forEach(([f, c]) => L.code[g.th + "|" + f] = c); if (g.th && g.cat) L.cat[g.th] = g.cat;
     if (g.late) L.late[nmKst(g.at) + "|" + g.late.fc] = g.late.t;
     g.wait.forEach(w => { L.wait[w.code] ||= { ...w, at: g.at }; });
     g.off.forEach(o => { const k = o.num ? "n|" + o.num + "|" + o.fc : "t|" + g.th + "|" + o.fc; if (!(L.off[k]?.at > g.at)) L.off[k] = { at: g.at, text: o.text, fc: o.fc }; });
-    g.rows.forEach(r => { const o = L.rows[r.k]; T.add(r.k); if (o && o.at > g.at) return; if (!r.day) { if (!o) { L.wait[r.code] ||= { code: r.code, what: "임박 " + (r.no || ""), at: g.at }; T.delete(r.k); return; } r = { ...r, day: o.day, slot: o.slot }; } const was = o && o.day !== r.day ? o.day : o?.was || ""; if (o && o.day !== r.day) moved.push(r.k); L.rows[r.k] = { ...r, at: g.at, was: was !== r.day ? was : "", wasP: o ? o.plt !== r.plt ? o.plt : o.wasP || "" : "" }; }); });
+    g.rows.forEach(r => { if (r.img && !r.day) r = { ...r, day: L.day || today(), nod: 1 }; const o = L.rows[r.k]; T.add(r.k); if (o && o.at > g.at) return; if (!r.day) { if (!o) { L.wait[r.code] ||= { code: r.code, what: "임박 " + (r.no || ""), at: g.at }; T.delete(r.k); return; } r = { ...r, day: o.day, slot: o.slot }; } const was = o && o.day !== r.day ? o.day : o?.was || ""; if (o && o.day !== r.day) moved.push(r.k); L.rows[r.k] = { ...r, at: g.at, was: was !== r.day ? was : "", wasP: o ? o.plt !== r.plt ? o.plt : o.wasP || "" : "" }; }); });
   const dead = r => { const o = r.grp ? L.off["n|" + r.grp.match(/\d+/)[0] + "|" + r.fc] : L.off["t|" + r.th + "|" + r.fc]; return o && o.at > r.at ? o : null; };
   Object.values(L.rows).forEach(r => { const o = dead(r); if (o && r.dead !== o.text) { r.dead = o.text || "출고 불가"; T.add(r.k); } else if (!o) delete r.dead; });
   return { T, kinds, S };
 }
 function nmApply(docs) {
-  const L = nmLed(), { T, kinds, S } = nmMerge(docs, L), cut = addDays(today(), -NM_KEEP), bk = ntBook(); let n = 0, plt = 0, old = 0; const days = {}, from = NT.day;
-  S.forEach(g => { const d = nmKst(g.at), M = new Map(); g.tels.forEach(t => { const o = M.get(t.fc) || { addr: t.addr, tels: [] }; if (t.tel) o.tels.push(t.tel); M.set(t.fc, o); }); g.rows.forEach(r => { const c = nmRow(r, L).category, k = ntBase(fcKo(r.fc)); bkSeen(bk, k, c, r.day); if (r.addr) M.set(k, { ...r, cat: c }); }); M.forEach((x, n) => bkPut(bk, ntBase(n), { cat: L.cat[g.th], ...x, day: d, src: "메일" })); });
+    const L = nmLed(); L.day = NT.day; const { T, kinds, S } = nmMerge(docs, L), cut = docs.length === 1 ? "" : addDays(today(), -NM_KEEP), bk = ntBook(); let n = 0, plt = 0, old = 0; const days = {}, from = NT.day;
+  S.forEach(g => g.rows.forEach(r => { const o = L.rows[r.k], b = bk[ntBase(fcKo(r.fc))]; if (!r.img || !o || !o.img) return; if (b?.addr) o.addr = bkPic(b, r.addr, r.addr2); else o.newA = 1; }));
+  S.forEach(g => { const d = nmKst(g.at), M = new Map(); g.tels.forEach(t => { const o = M.get(t.fc) || { addr: t.pic ? bkPic(bk[ntBase(t.fc)], t.addr, t.addr2) : t.addr, tels: [] }; if (t.tel) o.tels.push(t.tel); M.set(t.fc, o); }); g.rows.forEach(r => { const c = nmRow(r, L).category, k = ntBase(fcKo(r.fc)); bkSeen(bk, k, c, r.day); if (r.addr) M.set(k, r.img ? { addr: bkPic(bk[k], r.addr, r.addr2), tels: (M.get(fcKo(r.fc)) || r).tels, cat: c } : { ...r, cat: c }); }); M.forEach((x, n) => bkPut(bk, ntBase(n), { cat: L.cat[g.th], ...x, day: d, src: "메일" })); });
   bkSave(bk);
   T.forEach(k => { const r = L.rows[k]; if (!nmUse(r)) return; if (r.day < cut) { old++; return; } (days[r.day] ||= { put: [], del: new Set() })[r.dead ? "x" : "y"] = 1; if (r.dead) { days[r.day].del.add(k); return; } { const w = nmRow(r, L), lt = L.late[r.day + "|" + r.fc]; if (lt && !w.note.includes(lt)) w.note = [w.note, lt + " 이후 배차"].filter(Boolean).join(" · "); days[r.day].put.push(w); } if (r.was && r.was >= cut) (days[r.was] ||= { put: [], del: new Set() }).del.add(k); n++; plt += r.plt; });
   Object.entries(days).forEach(([d, x]) => { const st = ntLoad(d), I = new Map(st.sheet.filter(r => r.mk).map(r => [r.mk, r])); st.sheet = st.sheet.filter(r => !x.del.has(r.mk));
     x.put.forEach(r => { const o = I.get(r.mk) || st.sheet.find(s => !s.mk && ntBase(s.from_place) === ntBase(r.from_place) && ntIsHub(s.from_place) === ntIsHub(r.from_place) && (r.group_no ? ntGrps(s.group_no)[0] === ntGrps(r.group_no)[0] : s.ref_code && r.ref_code ? s.ref_code === r.ref_code : +s.plt_qty === +r.plt_qty));
       if (!o) st.sheet.push(r); else if (!o.mk || r.mat > (o.mat || 0)) Object.assign(o, { mk: r.mk, mat: r.mat, plt_qty: r.plt_qty, time_slot: r.time_slot || o.time_slot, note: o.note || r.note, pickup_addr: r.pickup_addr || o.pickup_addr, pickup_contact: r.pickup_contact || o.pickup_contact, person: r.person || o.person }, ...["ref_code", "group_no", "category", "bid_no", "bid_date"].map(k => ({ [k]: o[k] || r[k] }))); else ["ref_code", "category", "bid_no"].forEach(k => { o[k] ||= r[k]; }); });
     nmDest(st.sheet.filter(r => r.mk)); ntSave(); });
-  const w0 = Date.now() - 6e9; ["wait", "off", "say"].forEach(k => Object.entries(L[k]).forEach(([c, x]) => x.at < w0 && delete L[k][c])); Object.entries(L.rows).forEach(([k, r]) => r.day < addDays(today(), -60) && delete L.rows[k]);
-  try { localStorage.setItem(NM_KEY, JSON.stringify(L)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); }
+  const w0 = Date.now() - 6e9; ["wait", "off", "say"].forEach(k => Object.entries(L[k]).forEach(([c, x]) => x.at < w0 && delete L[k][c])); Object.entries(L.rows).forEach(([k, r]) => r.day < addDays(today(), -60) && !(docs.length === 1 && T.has(k)) && delete L.rows[k]);
+  delete L.day; try { localStorage.setItem(NM_KEY, JSON.stringify(L)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); }
   const D = Object.keys(days).filter(d => days[d].put.length).sort(), go = D.find(d => d >= today()) || D[D.length - 1] || from || today(); ntLoad(go); NT.flt = ""; NT.text = "";
   NT.mail = { kinds, n, plt, old, days: D, total: docs.length }; return NT.mail;
 }
 function nmNotes(day) {   // 이 날짜에 알릴 것: 날짜 바뀜 · 출고 불가 · 아직 출고일정이 안 온 낙찰
   const L = nmLed(), bk = ntBook(), R = Object.values(L.rows).filter(nmUse), nm = r => `${fcKo(r.fc)}${r.hub ? "HUB" : ""}${r.grp ? " " + r.grp : ""}`, have = new Set(R.map(r => r.code).concat(Object.values(L.code))), t = Date.now() - 7 * 864e5;
-  return { mv: R.filter(r => r.was && !r.dead && (r.day === day || r.was === day)).map(r => `${nm(r)} — ${dLabel(r.was)} → ${dLabel(r.day)}`), qt: R.filter(r => r.wasP && !r.dead && r.day === day).map(r => `${nm(r)} — ${r.wasP} → ${r.plt}PLT`), ck: R.filter(r => !r.dead && (r.day === day || r.sent >= addDays(today(), -2)) && nmChk(r)).map(r => `${nm(r)} — ${nmChk(r)}`),
+  const N = { mv: R.filter(r => r.was && !r.dead && (r.day === day || r.was === day)).map(r => `${nm(r)} — ${dLabel(r.was)} → ${dLabel(r.day)}`), qt: R.filter(r => r.wasP && !r.dead && r.day === day).map(r => `${nm(r)} — ${r.wasP} → ${r.plt}PLT`), ck: R.filter(r => !r.dead && (r.day === day || r.sent >= addDays(today(), -2)) && nmChk(r)).reduce((M, r) => { nmChkA(r).forEach(c => M.set(c, [...(M.get(c) || []), nm(r)])); return M; }, new Map()),
     say: Object.entries(L.say).filter(([, x]) => !x.x && x.at > t && !(x.ask && L.re[x.sk] > x.at)).sort((a, b) => b[1].at - a[1].at), ad: Object.entries(bk).filter(([, b]) => b.pend || b.chg && b.chg.day >= addDays(today(), -30)), tc: Object.entries(bk).filter(([, b]) => b.tchg && b.tchg.day >= addDays(today(), -14)),
     no: R.filter(r => r.dead && r.day === day).map(r => `${nm(r)} — ${r.dead}`),
     wait: Object.values(L.wait).filter(w => (w.day ? w.day === day : w.at > t) && !have.has(w.code)).sort((a, b) => a.at - b.at).map(w => `${w.what} ${w.code}(${w.day ? `출고 ${dLabel(w.day)}${w.slot ? " " + w.slot : ""}` : dLabel(ymd(new Date(w.at)))})`) };
+  N.ck = [...N.ck].map(([c, A]) => { const U = [...new Set(A)]; return U.length > 3 ? `${c}: ${U.length}곳(${U.join(", ")})` : `${U.join(", ")} — ${c}`; }); return N;
 }
 // ---- 센터 주소록(이 기기에 저장): 메일 · 출고요청서 · 카톡에서 본 주소와 번호를 모으고, 전과 다르면 알림. 지역이 아예 다르면(고양1 이 광주광역시) 오타로 보고 확인 전까지 전 주소를 씀
 const nmAd = a => String(a || "").replace(/^(경기|충청?북?남?|경상?북?남?|전라?북?남?|강원|서울|부산|대구|인천|광주|대전|울산|세종|제주|전북)(특별자치도|특별자치시|특별시|광역시|시|도)?\s+/, "").replace(/쿠팡|센터|번|물류|\(.*?\)|[\s,.\-]/g, "").toLowerCase(), bkSave = bk => { try { localStorage.setItem(NT_KEY + "book", JSON.stringify(bk)); } catch (_) { toast("이 기기에 저장하지 못했습니다(저장 공간 확인)"); } };
@@ -1785,6 +1800,8 @@ const bkAddr = (b, a) => b && b.addr && (b.pend || (b.no || []).includes(nmAd(a)
 const BK_G = ["정기경매", "FC파손", "임박식품", "데드우드", "고정인수", "무적재고"], nmGrp = c => { const t = String(c || ""); return /파손/.test(t) ? "FC파손" : /임박/.test(t) ? "임박식품" : /데드/.test(t) ? "데드우드" : /무적/.test(t) ? "무적재고" : /고정|^XL[GSD]|물|탄산|기저귀/.test(t) ? "고정인수" : /^XL|리퀴|정기/.test(t) ? "정기경매" : ""; };
 const bkTels = (b, cats) => !b ? [] : [...new Set([...(b.my ? [b.my] : []), ...[...new Set((cats || []).map(nmGrp))].flatMap(g => b.last?.[g]?.t || []), ...(b.tels || [])])];
 const bkSeen = (bk, n, cat, day) => { const g = nmGrp(cat); if (!n || !g || !day) return; const o = bk[n] ||= { tels: [], addr: "", day: "" }, L = (o.cats ||= {})[g] ||= []; if (!L.includes(day)) { L.push(day); L.sort(); if (L.length > 80) L.shift(); } };
+// 그림 글자는 한두 자 틀릴 수 있음: 숫자(번지 · 층 · 도크)가 같으면 저장된 주소를 그대로, 두 번 읽은 숫자가 서로 다르면 바뀐 것으로 안 봄
+const bkPic = (b, a, a2) => { const z = x => String(nmAd(x)).toUpperCase().replace(/[증중]/g, "층").replace(/B/g, "8").replace(/[EG]/g, "6").replace(/[FS]/g, "5").replace(/[ILT]/g, "1").replace(/O/g, "0"), n = x => (z(x).match(/\d+/g) || []).join("-"); if (!b || !b.addr) return a; const o = n(b.addr), x = n(a), y = n(a2 || a); return x === o || y === o || x !== y || o.startsWith(x) || x.startsWith(o) ? b.addr : a; };
 function bkPut(bk, n, x) {
   if (!n) return; const a = String(x.addr || "").replace(/\s+/g, " ").trim(), o = bk[n] ||= { tels: [], addr: "", day: "" }, T = [...new Set((x.tels || []).map(ntTel).filter(Boolean))], late = x.day >= (o.tday || o.day || "");
   if (T.length) { o.tels = [...new Set(late ? [...T, ...(o.tels || [])] : [...(o.tels || []), ...T])].slice(0, 15); if (late) { o.tday = x.day; if (x.person) o.person = x.person; } }
@@ -1829,8 +1846,8 @@ async function bkLoad(f) {
   bkSave(bk); toast(`센터 주소록 ${n}곳을 넣었습니다`);
 }
 // 배차 요청 메뉴용: 메일 글 → 출고요청서 줄. 맨 위(최신) 메일의 건만
-function mailSheet(text, subj, at) {
-  const p = nmParse(text, subj, at), i = p.segs.findIndex(g => g.rows.some(nmUse)); if (i < 0) return ""; const L = nmLed(); nmMerge([{ text, subj, at }], L);
+function mailSheet(text, subj, at, tbl) {
+  const p = nmParse(text, subj, at, "", tbl), i = p.segs.findIndex(g => g.rows.some(nmUse)); if (i < 0) return ""; const L = nmLed(); nmMerge([{ text, subj, at, tbl }], L);
   const R = p.segs[i].rows.map(r => L.rows[r.k]).filter(r => r && !r.dead && nmUse(r)).map(r => nmRow(r, L)); nmDest(R); return nmTsv(R, p.segs[i].rows[0].day);
 }
 const nmTsv = (R, day) => { const bk = ntBook(); return ["입차CODE\t낙찰NO\tGroup Number\tPLT수량\t출고일시\tFC\t도착지\t카테.\t비고\t상차지 주소\t담당자\t연락처", ...R.map(r => { const b = bk[ntBase(r.from_place)] || {}; return [r.ref_code, r.bid_no, r.group_no, r.plt_qty, `${r._day || day} ${r.time_slot}`, r.from_place, r.to_place || "하차지미정", r.category, r.note, bkAddr(b, r.pickup_addr), r.person || (r.pickup_contact ? "" : b.person), r.pickup_contact || bkTels(b, [r.category]).join(" / ")].map(x => String(x ?? "").replace(/[\t\n]/g, " ")).join("\t"); })].join("\n"); };
@@ -1838,17 +1855,19 @@ const nmTsv = (R, day) => { const bk = ntBook(); return ["입차CODE\t낙찰NO\t
 const nmU8 = (b, cs) => { const u = Uint8Array.from(b, c => c.charCodeAt(0)); try { return new TextDecoder(cs || "utf-8").decode(u); } catch (_) { return new TextDecoder().decode(u); } };
 const nmQP = b => b.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))), nmB64 = b => { b = b.replace(/[^A-Za-z0-9+/]/g, ""); return atob(b.slice(0, b.length - b.length % 4) + (b.length % 4 > 1 ? b.slice(-(b.length % 4)) : "")); };
 const nmHdr = v => nmU8(String(v || "").replace(/\?=\s+=\?/g, "?==?").replace(/=\?([\w-]+)\?([BQ])\?([^?]*)\?=/gi, (_, cs, e, t) => { const s = nmU8(/b/i.test(e) ? nmB64(t) : nmQP(t.replace(/_/g, " ")), cs); return [...new TextEncoder().encode(s)].map(c => String.fromCharCode(c)).join(""); }));
-const nmHtml = h => { const D = new DOMParser().parseFromString(h, "text/html"); D.querySelectorAll("script,style,title").forEach(x => x.remove());
+const nmHtml = (h, IM) => { const D = new DOMParser().parseFromString(h, "text/html"); D.querySelectorAll("script,style,title").forEach(x => x.remove()); (IM || []).forEach((q, i) => D.querySelectorAll("img").forEach(x => { const u = x.getAttribute("src") || ""; if (u && (u === q.loc || q.id && u.replace(/^cid:/i, "") === q.id)) x.replaceWith(`\n⟦그림${i}⟧\n`); }));
   D.querySelectorAll("td,th").forEach(x => { if (!x.querySelector("table")) { x.textContent = x.textContent.replace(/\s+/g, " ").trim(); } x.after("\t"); }); D.querySelectorAll("br,p,div,tr,li").forEach(x => { x.before("\n"); x.after("\n"); }); return D.body.textContent; };
 function nmEml(raw) {   // raw = 바이트 그대로의 글자(latin1) → { text, subj, at }
   if (/^\s*</.test(raw)) return { text: nmHtml(nmU8(raw)), subj: "", at: 0 };
   const hd = src => { const k = src.search(/\r?\n\r?\n/), H = (k < 0 ? src : src.slice(0, k)).replace(/\r?\n[ \t]+/g, " "); return [n => (H.match(new RegExp("^" + n + ":[ \\t]*(.*)$", "im")) || [])[1] || "", k < 0 ? "" : src.slice(k).replace(/^\r?\n\r?\n/, "")]; };
   const part = (src, dep) => { if (dep > 6) return []; let [h, b] = hd(src); const ct = h("Content-Type") || "text/plain", bd = (ct.match(/boundary="?([^";]+)/i) || [])[1];
     if (bd) return b.split("--" + bd).slice(1).flatMap(x => part(x.replace(/^\r?\n/, ""), dep + 1));
-    if (!/text\/(html|plain)/i.test(ct) || /attachment/i.test(h("Content-Disposition"))) return []; const en = h("Content-Transfer-Encoding"); b = /quoted/i.test(en) ? nmQP(b) : /base64/i.test(en) ? nmB64(b) : b;
+    if (/^image\/(png|jpe?g)/i.test(ct) && /base64/i.test(h("Content-Transfer-Encoding")) && b.length > 15000) return [{ u: "", img: b, type: ct.split(";")[0], id: h("Content-ID").replace(/[<>\s]/g, ""), loc: h("Content-Location").trim() }]; if (!/text\/(html|plain)/i.test(ct) || /attachment/i.test(h("Content-Disposition"))) return []; const en = h("Content-Transfer-Encoding"); b = /quoted/i.test(en) ? nmQP(b) : /base64/i.test(en) ? nmB64(b) : b;
     const u = nmU8(b, (ct.match(/charset="?([\w-]+)/i) || [])[1]); return [{ html: /html/i.test(ct), u }]; };
   const [h] = hd(raw), P = part(raw, 0), web = /Blink|Snapshot-Content-Location/i.test(raw.slice(0, 600)), H = P.filter(x => x.html && x.u.length > 40), subj = nmHdr(h("Subject"));
-  const T = H.length ? H.map(x => nmHtml(x.u)) : P.map(x => x.u); return { text: T.sort((a, b) => b.length - a.length)[0] || "", subj, from: web ? "" : nmHdr(h("From")), at: web ? 0 : Date.parse(h("Date")) || 0 };
+  const IM = P.filter(x => x.img), T = H.length ? H.map(x => nmHtml(x.u, IM)) : P.map(x => x.u); let t = T.sort((a, b) => b.length - a.length)[0] || "";
+  if (web) t = t.replace(/^[\s\S]*이전\s*메일\s*보기\s*다음\s*메일\s*보기/, "").replace(/주고\s*받은\s*메일\s*\d+\s*개[\s\S]*$/, "");   // 네이버 메일 화면의 목록 · 메뉴는 버림
+  return { text: t, imgs: IM, subj, from: web ? "" : nmHdr(h("From")), at: web ? 0 : Date.parse(h("Date")) || 0 };
 }
 const nmBin = b => { let r = ""; for (let i = 0; i < b.length; i += 32768) r += String.fromCharCode(...b.subarray(i, i + 32768)); return r; }, NM_MAX = 2e6;
 async function nmZip(f) {   // zip 안의 메일만. 한 통에서 앞 2MB 만 풂
@@ -1859,8 +1878,49 @@ async function nmZip(f) {   // zip 안의 메일만. 한 통에서 앞 2MB 만 �
     while (n < NM_MAX) { const { done, value } = await rd.read(); if (done) break; B.push(value); n += value.length; } rd.cancel().catch(() => {}); const u = new Uint8Array(n); let o = 0; B.forEach(x => { u.set(x, o); o += x.length; }); out.push(nmEml(nmBin(u))); }
   return out;
 }
-const isMailFile = f => /\.(mhtml|mht|eml|html?|zip)$/i.test(f.name || "");
-const nmDocs = async f => /\.zip$/i.test(f.name) ? nmZip(f) : [nmEml(nmBin(new Uint8Array(await f.slice(0, 4 * NM_MAX).arrayBuffer())))];
+const isMailFile = f => /\.(mhtml|mht|eml|html?|zip)$/i.test(f.name || ""), isMailPic = f => /^image\/(png|jpe?g)/.test(f.type || "");
+async function nmDocs(f, st) {
+  if (/^image\//.test(f.type)) { const r = await nmPic(f); if (!r) throw new Error("출고표 그림이 아닙니다(FC · 주소 칸이 있는 표만 읽음)"); return [{ text: "⟦그림0⟧", subj: "", at: 0, from: "", tbl: { 0: r } }]; }
+  const zip = /\.zip$/i.test(f.name), D = zip ? await nmZip(f) : [nmEml(nmBin(new Uint8Array(await f.slice(0, 4 * NM_MAX).arrayBuffer())))], seen = new Map(), old = Date.now() - 45 * 864e5;
+  for (const d of D) { if (!(d.imgs || []).length) continue; if (zip && (d.at && d.at < old || /신선|fresh/i.test(d.subj) || !/쿠팡|liquid|리퀴|출고|센터|배차/i.test(d.subj))) { delete d.imgs; continue; }
+    for (let i = 0; i < d.imgs.length; i++) { const q = d.imgs[i], k = q.img.length + q.img.slice(3000, 3200); if (!seen.has(k)) { if (st) st("메일 속 그림 표 읽는 중…"); let r = null; try { r = await nmPic(new Blob([Uint8Array.from(nmB64(q.img), c => c.charCodeAt(0))], { type: q.type })); } catch (e) { if (/글자 읽기 도구/.test(e.message)) throw e; } seen.set(k, r); } if (seen.get(k)) { (d.tbl ||= {})[i] = seen.get(k); if (!d.text.includes(`⟦그림${i}⟧`)) d.text += `\n⟦그림${i}⟧\n`; } }
+    delete d.imgs; }
+  return D;
+}
+// ---- 메일 속 그림 표(FC · PLT · 주소 · Phone) 읽기: 줄 · 칸 선을 찾아 칸마다 잘라, 칸 종류에 맞게 두 번 읽고 맞춰 봄 ----
+const nmFcFix = t => { t = String(t).toUpperCase().replace(/[^A-Z0-9]/g, ""); const c = /[CG0O6][FP][CG0O]$/.test(t) && t.length > 6 ? "CFC" : "", x = c ? t.slice(0, -3) : t, P = [...Object.keys(FC_CITY), "XRC", "XHB", "WIS", "VF", "WF", "TW"], L = v => v.replace(/0/g, "O").replace(/1/g, "I").replace(/5/g, "S").replace(/8/g, "B").replace(/6/g, "G").replace(/4/g, "A"), N = v => v.replace(/[OQD]/g, "0").replace(/[IL]/g, "1").replace(/Z/g, "2").replace(/S/g, "5").replace(/B/g, "8").replace(/G/g, "6").replace(/A/g, "4");
+  for (const p of P) { const h = x.slice(0, p.length), n = N(x.slice(p.length)); if ((h === p || L(h) === L(p)) && /^\d{1,3}$/.test(n)) return p + n + c; } const m = x.match(/^([A-Z]{2,4})(\d{1,3})$/); return m ? m[1] + m[2] + c : ""; };
+async function nmPic(file) {   // → { plt: 표에 PLT 칸이 있는지, rows: [{no, hub, fc, plt, addr, tel, bad}] } · 표가 아니면 null
+  const bm = await createImageBitmap(file), W = bm.width, H = bm.height; if (W < 400 || H < 80 || W * H > 2e7) return null;
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, c0 = mk(W, H), g0 = c0.getContext("2d", { willReadFrequently: true }); g0.drawImage(bm, 0, 0); const px = g0.getImageData(0, 0, W, H).data, D = new Uint8Array(W * H); for (let i = 0; i < D.length; i++) D[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10 < 170 ? 1 : 0;
+  const grp = A => { const o = []; A.forEach(v => { const q = o[o.length - 1]; if (q && v - q[1] <= 2) q[1] = v; else o.push([v, v]); }); return o; }, ys = [], xs = [];
+  for (let y = 0; y < H; y++) { let n = 0, r = 0, mx = 0; for (let x = 0; x < W; x++) { if (D[y * W + x]) { r++; n++; if (r > mx) mx = r; } else r = 0; } if (mx > W * .55) ys.push(y); } let hy = grp(ys).filter(q => q[1] - q[0] < 8); if (hy.length < 4) return null;
+  const y0 = hy[0][1], y1 = hy[hy.length - 1][0]; for (let x = 0; x < W; x++) { let n = 0; for (let y = y0; y <= y1; y++) n += D[y * W + x]; if (n > (y1 - y0) * .8) xs.push(x); } let vx = grp(xs).filter(q => q[1] - q[0] < 8); if (!vx.length || vx[0][0] > 40) vx.unshift([-1, -1]); if (W - vx[vx.length - 1][1] > 40) vx.push([W, W]); if (vx.length < 4) return null;
+  if (hy[0][0] > 12 && hy[0][0] < 60) hy.unshift([-1, -1]); if (H - 1 - hy[hy.length - 1][1] > 12 && H - hy[hy.length - 1][1] < 60) hy.push([H, H]);
+  const Y = hy.slice(1).map((q, i) => [hy[i][1] + 1, q[0] - 1]).filter(q => q[1] - q[0] > 9), X = vx.slice(1).map((q, i) => [vx[i][1] + 1, q[0] - 1]).filter(q => q[1] - q[0] > 14), hh = Y.map(q => q[1] - q[0]).sort((a, b) => a - b)[Y.length >> 1]; if (Y.length < 2 || X.length < 3 || X.length > 14) return null;
+  const [kor, eng] = await trOcr(), hs = Math.max(...Y.map(q => q[1] - q[0] + 1).filter(v => v < hh * 1.8));
+  // 칸을 글자 폭만큼 오려 한 줄로 이어 붙임(짧은 칸은 여러 번 되풀이) → 줄마다 글자
+  const box = (q, t, b) => { let a = -1, z = -1; for (let x = q[0] + 2; x < q[1]; x++) for (let y = t; y <= b; y++) if (D[y * W + x]) { if (a < 0) a = x; z = x; break; } return a < 0 ? null : [Math.max(q[0] + 1, a - 1), Math.min(q[1], z + 1) - Math.max(q[0] + 1, a - 1) + 1]; };
+  const read = async (cols, rep, w, z) => { const out = Y.map(() => ""), rh = hs + 6, L = Y.map(([t, b]) => cols.flatMap((q, k) => { const o = box(q, t, b); return o ? Array(rep[k]).fill(o) : []; })), cw = Math.max(40, ...L.map(l => l.reduce((a, o) => a + o[1] + 14, 24)));
+    for (let a = 0; a < Y.length; a += 70) { const S = L.slice(a, a + 70), c1 = mk(Math.ceil(cw), S.length * rh + 8), g = c1.getContext("2d"), c = mk(Math.round(cw * z), Math.round((S.length * rh + 8) * z)), g2 = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c1.width, c1.height); S.forEach((l, i) => { let x = 12; const [t, b] = Y[a + i], h = Math.min(hs, b - t + 1); l.forEach(o => { g.drawImage(c0, o[0], t, o[1], h, x, 4 + i * rh + 3, o[1], h); x += o[1] + 14; }); }); g2.imageSmoothingQuality = "high"; g2.drawImage(c1, 0, 0, c1.width * z, c1.height * z);   // 같은 크기로 먼저 붙이고 한꺼번에 키움(따로 키우면 칸 테두리가 번져 들어옴)
+      (await w.recognize(c)).data.lines.forEach(l => { const i = Math.floor(((l.bbox.y0 + l.bbox.y1) / 2 / z - 4) / rh); if (S[i]) out[a + i] = (out[a + i] + " " + l.text.trim()).trim(); }); } return out; };
+  const tel = v => { const m = String(v).replace(/[Oo]/g, "0").match(/(?<!\d)0?(1[016789])[-. ]?(\d{3,4})[-. ]?(\d{4})(?!\d)/); return m ? `0${m[1]}-${m[2]}-${m[3]}` : ""; }, most = (A, f) => A.slice(1).filter(f).length / Math.max(1, A.length - 1), C = {}, tok = v => v.replace(/[|,]/g, " ").split(/\s+/).filter(Boolean), fcs = v => tok(v).map(nmFcFix).filter(Boolean), num = v => tok(v).map(x => x.replace(/[OoQ]/g, "0").replace(/[IlT\]]/g, "1")).filter(x => /^\d{1,3}$/.test(x)).map(Number);
+  const wide = X.slice().sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0]; if (wide[1] - wide[0] < 170) return null;
+  const ko = Promise.resolve().then(async () => [await read([wide], [1], kor, 2.5), await read([wide], [1], kor, 3)]); ko.catch(() => {});
+  for (const q of X) { if (q === wide) continue; const n = q[1] - q[0] > 95 ? 1 : 3, t = await read([q], [n], eng, 3); if (!C.tel && most(t, v => tel(v)) > .5) C.tel = { q, t }; else if (!C.fc && most(t, v => fcs(v).length) > .5) C.fc = { q, t }; else if (!C.hub && most(t, v => /\b(FC|HUB|EC|HUR)\b/i.test(v)) > .5) C.hub = { q, t }; else if (!C.plt && (/P[L1I]T|Pallet/i.test(t[0]) || most(t, v => num(v).length) > .6)) C.plt = { q, t }; else if (!C.no) C.no = { q, t }; }
+  if (!C.fc || !C.tel && !C.plt) { await ko.catch(() => 0); return null; }
+  const V = [C.fc.t.map(fcs)]; V.push((await read([C.fc.q], [3], eng, 4)).map(fcs)); const P2 = C.plt ? (await read([C.plt.q], [5], eng, 3)).map(num) : [], NQ = X.filter(q => q !== wide), A1 = await read(NQ, NQ.map(() => 1), eng, 3), A2 = await read(NQ, NQ.map(() => 1), eng, 4), [K1, K2] = await ko;
+  const vote = (L, f) => { const m = new Map(); L.forEach(([v, w]) => m.set(v, (m.get(v) || 0) + w)); const o = [...m].sort((a, b) => b[1] - a[1]), t = o.reduce((a, x) => a + x[1], 0); return { v: o.length ? o[0][0] : f, p: t ? o[0][1] / t : 0, all: o.map(x => x[0]) }; };
+  const one = l => fcs(l)[0] || "", no1 = l => (l.match(/^\W*([A-Za-z])\s/) || [])[1]?.toUpperCase(), mid = l => { const m = l.replace(/[Oo]/g, "0").match(/\s(\d{1,3})\s+0?1[016789][-. ]?\d{3}/); return m ? +m[1] : null; }, FV = Y.map((_, i) => vote([...V[0][i].map(x => [x, 1]), ...V[1][i].map(x => [x, 1]), ...[one(A1[i]), one(A2[i])].filter(Boolean).map(x => [x, 2])], ""));
+  const cl = v => String(v || "").replace(/\s+/g, " ").replace(/(\d)\s*[증중]/g, "$1층").replace(/(^|[\s,\d층])[&^\ufe3f]+\s*동/g, "$1A동").replace(/0{4,}.*$/, "").replace(/^[|\s:;.,'"_-]+|[|\s:;'"_『』「」(-]+$/g, ""), hub = i => C.hub ? /HU[BR8]/i.test(C.hub.t[i]) : false;
+  const rows = Y.map((_, i) => { if (!i) return null; const bad = []; let f = FV[i]; if (!f.v) return null;
+    if (f.p < .75) { const a = FV[i - 1]?.v || "", b = FV[i + 1]?.v || "", c = f.all.filter(x => x > a && b && x < b && x !== a); if (c.length === 1) f = { v: c[0], p: 1 }; else bad.push("센터"); }
+    const pv = C.plt ? vote([...num(C.plt.t[i]).map(x => [x, 1]), ...P2[i].map(x => [x, 1]), ...[mid(A1[i]), mid(A2[i])].filter(x => x != null).map(x => [x, 3])], 0) : { v: 0, p: 1 }; if (C.plt && pv.p < .65) bad.push("PLT");
+    const tv = C.tel ? vote([C.tel.t[i], A1[i], A2[i]].map(l => tel(tok(l).pop() || "")).filter(Boolean).map(x => [x, 1]), "") : { v: "", p: 1 }; if (C.tel && tv.p < .6) bad.push("번호"); const nv = C.no ? vote([...(C.no.t[i].match(/\b[A-Z]\b/g) || []).map(x => [x, 1]), ...[no1(A1[i]), no1(A2[i])].filter(Boolean).map(x => [x, 2])], "") : { v: "" };
+    return { no: nv.v, hub: hub(i), fc: f.v, plt: pv.v, addr: cl(K1[i]), addr2: cl(K2[i]), tel: tv.v, bad }; }).filter(Boolean);
+  if (C.no) rows.forEach((r, i) => { if (!r.no) { const a = rows[i - 1]?.no, b = rows[i + 1]?.no; r.no = a && (a === b || !b) ? a : ""; } });   // 한 글자 칸이 비면 위아래가 같을 때만 채움
+  return rows.length > 1 ? { plt: !!C.plt, rows, lost: Y.length - 1 - rows.length } : null;
+}
 // 낙찰금액 엑셀 '종합' 시트 → 하차지 찾기표. 금액 칸은 읽지 않음, 이 기기에만(최근 45일)
 function nmHb(wb, X) {
   const C = { bd: ["낙찰일자", "낙찰일", "낙찰날짜"], code: ["입금코드", "입차CODE", "입차코드", "BIDCODE"], fc: ["센터명", "FC", "출고센터"], no: ["NO.", "NO", "낙찰NO"], plt: ["PLT 수량", "PLT수량", "PLT", "파렛트"], dest: ["출고지", "도착지", "하차지"] };
@@ -1924,7 +1984,7 @@ function viewNotice(v) {
   const evs = st.evs.filter(e => !e.done && !e.link), show = NT.flt ? by(NT.flt) : L, rdy = (NT.flt === "new" ? by("new") : L).filter(g => ["ready", "redo"].includes(g.st));
   v.innerHTML = `<div class="card onb-top"><h2>쿠팡 — 출고지 담당자에게 차량 안내</h2>
     <div class="row" style="margin-top:10px"><label class="row" style="gap:6px;font-weight:700">출고일 <input type="date" id="nt-day" value="${day}" class="onb-in"></label><span style="flex:1"></span><button class="btn sm" id="bk-open" type="button">센터 주소록 ${bkIdx(ntBook())[0]?.n || 0}곳</button></div>${(I => I.length ? `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap" aria-label="유형별 센터 수">${I.map(x => `<button class="btn sm ghost" data-bko="${x.k}" type="button">${x.t} <b>${x.n}</b>곳</button>`).join("")}</div>` : "")(bkIdx(ntBook()).slice(1))}
-    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm,.zip,.eml,.mhtml,.mht,.html" multiple><b>쿠팡 메일 · 출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "네이버 메일 묶음(.zip) 통째로 가능"}</small></label>
+    <div class="onb-drops"><label class="onb-drop"><input type="file" id="nt-xls" accept=".xlsx,.xls,.xlsm,.zip,.eml,.mhtml,.mht,.html,image/png,image/jpeg" multiple><b>쿠팡 메일 · 출고표 그림 · 출고요청서 엑셀</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.sheet.length ? `${dLabel(day)} 출고 ${st.sheet.length}줄 읽음` : "네이버 메일 묶음(.zip) 통째로 가능"}</small></label>
       <label class="onb-drop"><input type="file" id="nt-txt" accept=".txt"><b>카톡 대화 파일(.txt)</b><span>여기로 끌어다 놓거나 눌러서 고르기</span><small>${st.cars.length ? `차량 ${st.cars.length}대 읽음` : "배차방 대화 내보내기"}</small></label></div>
     <div class="field" style="margin-top:10px"><label for="nt-text">카톡 차량 글 · 쿠팡 메일 붙여넣기</label><textarea id="nt-text" rows="4" placeholder="[차주정보] 홍길동 / 010…&#10;[차량정보] 윙바디 / 5톤 / 경기00가0000&#10;인천4,인천5 진천센터 입니다">${esc(NT.text)}</textarea></div>
     <div class="row" style="margin-top:8px"><button class="btn primary" id="nt-read" type="button">읽기</button><span class="muted">붙여넣은 차량 ${st.cars.length}대</span><span style="flex:1"></span><button class="btn sm danger" id="nt-clear" type="button" ${st.cars.length || st.sheet.length || st.evs.length || L.length || NT.text ? "" : "disabled"}>전체 삭제</button></div></div>
@@ -1964,9 +2024,9 @@ function viewNotice(v) {
       bkSave(bk); const nw = R.filter(r => r.run_date === day).map(({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no, category, src }) => ({ from_place, to_place, plt_qty, time_slot, pickup_addr, pickup_contact, ref_code, group_no: group_no || (String(src).match(/\b\d{6}-[A-Z]-[\d-]+$/) || [""])[0], category }));
       if (nw.length) { nw.forEach(r => { const o = keep.find(m => ntBase(m.from_place) === ntBase(r.from_place) && ntIsHub(m.from_place) === ntIsHub(r.from_place) && (m.group_no ? ntGrps(m.group_no)[0] === ntGrps(r.group_no)[0] : m.ref_code && r.ref_code ? m.ref_code === r.ref_code : +m.plt_qty === +r.plt_qty)); if (o) { keep.splice(keep.indexOf(o), 1); ["mk", "mat", "note", "bid_no", "bid_date", "person"].forEach(k => { r[k] = o[k]; }); if (o.time_slot.startsWith(r.time_slot)) r.time_slot = o.time_slot; if (!r.to_place) r.to_place = o.to_place; } }); st.sheet = nw.concat(keep); }
       ntSave(); toast(`연락처 ${Object.keys(bk).length}곳 · ${dLabel(day)} 출고 ${st.sheet.length}줄 읽음`); re(); } catch (err) { toast("엑셀을 읽지 못했습니다: " + err.message); } };
-  const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)), ml = F.filter(isMailFile); if (!F.length) return;
+  const takeFiles = async L2 => { const F = [...L2], xl = F.filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name)), tx = F.filter(f => /\.txt$/i.test(f.name)), ml = F.filter(f => isMailFile(f) || isMailPic(f)); if (!F.length) return;
     if (!xl.length && !tx.length && !ml.length) return toast("엑셀(.xlsx) · 쿠팡 메일(.eml · .zip) · 카톡 대화 파일(.txt)만 넣을 수 있습니다");
-    if (ml.length) { const t = toastStay("메일 읽는 중…"); try { const D = []; for (const f of ml) D.push(...await nmDocs(f)); t.remove(); takeMail(D); } catch (e) { t.remove(); toast("메일을 읽지 못했습니다: " + e.message); } }
+    if (ml.length) { const t = toastStay("메일 읽는 중…"); try { const D = []; for (const f of ml) D.push(...await nmDocs(f, x => { (t.querySelector("span") || t).textContent = x; })); t.remove(); takeMail(D); } catch (e) { t.remove(); toast("메일을 읽지 못했습니다: " + e.message); } }
     for (const f of xl) await takeXls(f); for (const f of tx) { try { take(await f.text()); } catch (e) { toast("파일을 읽지 못했습니다: " + e.message); } } };
   $$(".onb-drop", v).forEach(z => { $("input", z).onchange = e => takeFiles(e.target.files);
     z.ondragover = e => { e.preventDefault(); z.classList.add("on"); }; z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove("on"); };
@@ -2157,19 +2217,19 @@ function trDocRead(t) {
   return { no, amt: am ? trNum(am[1]) : 0, qty: q ? trNum(q[1]) : 0, day: d ? `${d[1]}-${d[2].padStart(2, "0")}-${d[3].padStart(2, "0")}` : "", code: c ? c[1] : "", hit };
 }
 async function trDoc(file, M) {   // 확정리스트가 아니면 null
-  const bm = await createImageBitmap(file), [w] = await trOcr(), big = bm.width * bm.height > 1.5e6, wide = bm.width > bm.height * 1.15;
-  const page = async rot => { const sw = rot ? bm.height : bm.width, sh = rot ? bm.width : bm.height, k = Math.min(2.5, 1800 / sw), W = Math.round(sw * k), H = Math.round(sh * k * (rot ? .65 : .5)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
-    if (rot === 90) g.setTransform(0, k, -k, 0, W, 0); else if (rot === 270) g.setTransform(0, -k, k, 0, 0, sh * k); else g.setTransform(k, 0, 0, k, 0, 0); g.drawImage(bm, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
+  const bm = await createImageBitmap(file), [w] = await trOcr(), big = bm.width * bm.height > 1.5e6 || bm.width > bm.height * 1.15;
+  const page = async rot => { const side = rot % 180, sw = side ? bm.height : bm.width, sh = side ? bm.width : bm.height, flat = sw > sh, k = Math.min(2.5, (flat ? 2400 : 1800) / sw), W = Math.round(sw * k), H = Math.round(sh * k * (flat ? 1 : .5)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d", { willReadFrequently: true }); g.imageSmoothingQuality = "high";
+    if (rot === 90) g.setTransform(0, k, -k, 0, W, 0); else if (rot === 270) g.setTransform(0, -k, k, 0, 0, sh * k); else if (rot) g.setTransform(-k, 0, 0, -k, W, sh * k); else g.setTransform(k, 0, 0, k, 0, 0); g.drawImage(bm, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     const im = g.getImageData(0, 0, W, H), d = im.data, L = new Uint8Array(W * H), I = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) { let s = 0; for (let x = 0; x < W; x++) { const i = y * W + x; L[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; s += L[i]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + s; } }
     const put = f => { for (let i = 0; i < L.length; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f(i); g.putImageData(im, 0, 0); return new Promise(r => c.toBlob(r)); }, read = async b => (await w.recognize(b)).data.text;
     const B = await put(i => { const x = i % W, y = (i - x) / W, a = Math.max(0, x - 20), b = Math.min(W, x + 21), e = Math.max(0, y - 20), f = Math.min(H, y + 21), m = (I[f * (W + 1) + b] - I[e * (W + 1) + b] - I[f * (W + 1) + a] + I[e * (W + 1) + a]) / ((b - a) * (f - e)); return Math.max(0, Math.min(255, 255 - (m - L[i] - 6) * 5)); });   // 그늘 · 접힘 지우기
     const tb = await read(B), b = trDocRead(tb); if (!b || b.page) return b; const a = trDocRead(await read(await put(i => L[i]))) || {}; return { a, b, text: tb }; };
-  let q = await page(0); if ((!q || q.page) && big) for (const r of wide ? [90, 270] : [270, 90]) /* b220: 세로 사진에 옆으로 누운 종이도 돌려 봄 */ { const z = await page(r); if (z && !z.page) { q = z; break; } } if (!q || q.page) return q;
+  let q = await page(0); if ((!q || q.page) && big) for (const r of [270, 90, 180]) { const z = await page(r); if (z && !z.page) { q = z; break; } } if (!q || q.page) return q;
   // 두 번 읽은 값이 다르면 비워 둠
   const { a, b } = q, notes = [], two = (k, w, f, z) => { if (a[k] && b[k] && a[k] !== b[k]) { notes.push(`리스트 ${w}이 흐림: ${f(b[k])} / ${f(a[k])} — 보고 넣기`); return z; } return b[k] || a[k] || z; }, S0 = v => v;
   let no = two("no", "확정번호", S0, ""); const amt = two("amt", "금액", v => won(v) + "원", 0), qty = two("qty", "수량", S0, 0), n = no.match(TR_NO), code = b.code || a.code || "", st = c => M.stores.find(x => x.code === c);
   if (n && code && n[2] !== code && !(st(n[2]) && !st(code))) { notes.push(`리스트 확정번호(${no})와 점포번호(${code})가 다르게 읽힘 — 보고 넣기`); }
-  return { s: st(code) || (n && st(n[2])) || null, no, amt, qty, wd: b.day || a.day || (no ? trNoDay(no) : ""), notes, text: q.text };
+  return { s: st(code) || (n && st(n[2])) || null, no, amt, qty, wd: [no && trNoDay(no), b.day, a.day].find(d => d && +d.slice(5, 7) <= 12 && +d.slice(8) <= 31 && Math.abs(trGap(d, today())) < 200) || "", notes, text: q.text };
 }
 function trShotText(q, M, which) {   // 읽은 줄 → 카톡 '대화 내보내기' 모양 글
   const T = l => l.t.replace(/(\d)\s*[,.]\s+(?=\d{3})/g, "$1,"), out = [], names = l => { const w = l.t.replace(/\s/g, ""); return M.stores.find(s => (s.talk || []).some(n => w.includes(n)) || s.mgr && w.includes(s.mgr.replace(/\s/g, ""))); };
@@ -2357,8 +2417,8 @@ function viewTraders(v) {
     if (ch) r.notes = [...(r.notes || []).filter(t => !/^리퍼브 확정리스트|^캡처 금액/.test(t)), ...N]; z[ch ? "u" : "d"] = 1; return z; };
   const files = async F => { F = [...F]; for (const f of F.filter(x => /\.xlsx$/i.test(x.name))) { let L = null; try { L = await trReadCf(await f.arrayBuffer(), M); } catch (e) { toast("엑셀을 읽지 못했습니다: " + e.message); return; } if (!L) continue; const G = trGet("log", []); let k = 0; L.forEach(e => { if (trLogAdd(G, e)) k++; }); G.forEach(e => { const r = e.id && R.find(x => x.id === e.id); if (r && e.no) r.no = e.no; }); trPut("log", G); keep(); if (L.length) { const z = L.filter(e => e.no).pop() || L[L.length - 1]; TR.wk = { ym: z.ym, n: z.n }; } toast(L.length ? `확정번호 양식 ${L.length}줄 읽음 · ${k}건 반영` : "양식에 적힌 건이 없습니다"); F = F.filter(x => x !== f); if (!F.length) return live(); } const xl = F.find(f => /\.xlsx$/i.test(f.name)); if (xl) { await mf(xl); F = F.filter(f => !/\.xlsx$/i.test(f.name)); if (F.length && S.tab === "traders") return TR.files(F); return; } if (!F.length) return; if (TR.busy) return toast("앞 캡처를 읽는 중입니다"); TR.busy = true; const st = t => { const e = $("#tr-st"); if (e && S.tab === "traders") e.textContent = t; }, tot = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, plus = r => Object.keys(tot).forEach(k => { tot[k] = Array.isArray(tot[k]) ? tot[k].concat(r[k]) : tot[k] + r[k]; }), err = [];
     const tx = F.filter(f => /\.txt$/i.test(f.name)), im = F.filter(f => /^image\//.test(f.type)); for (const f of tx.slice()) { const x = await f.text(); if ((x.match(/\[차주정보\]/g) || []).length > 20) { tx.splice(tx.indexOf(f), 1); err.push("이 파일은 더한 · 태성 배차방 대화입니다 — [쿠팡] 쪽에 넣어 주세요"); } } if (tx.length) plus(take(trParse((await Promise.all(tx.map(f => f.text()))).join("\n"), M)));
-    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), tall = bm.height > bm.width * 1.6, D = async () => { const e = await trDoc(im[i], M); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text }); plus(doc(e)); return true; };
-      if (!tall && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (tall && !E.length && await D()) continue; /* b221: 카톡에서 읽은 줄이 없으면 확정리스트로 다시 봄(옆으로 누운 종이 사진) */ (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
+    for (let i = 0; i < im.length; i++) { st(`캡처 ${i + 1}/${im.length} 읽는 중… (처음 한 번은 읽기 도구를 받느라 더 걸림)`); try { const bm = await createImageBitmap(im[i]), tall = bm.height > bm.width * 1.6 && !(/jpe?g/.test(im[i].type) && bm.width * bm.height > 2.5e6), D = async () => { const e = await trDoc(im[i], M); if (!e) return false; if (e.page) throw new Error("확정리스트 뒷장입니다 — 합계금액이 있는 첫 장만 넣으면 됩니다"); (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: e.text }); plus(doc(e)); return true; };
+      if (!tall && await D()) continue; const E = trShotParse(await trShot(im[i]), M); if (tall && !E.length && await D()) continue; (TR.shots ||= []).push({ url: URL.createObjectURL(im[i]), text: E.text }); plus(take(E)); } catch (e) { err.push(e.message || String(e)); } }
     if (!tx.length && !im.length) err.push("그림이나 .txt 파일만 됩니다"); TR.busy = false; keep(); if (err.length) toast(err[0]); else say(tot); if (S.tab === "traders") viewTraders($("#view")); };
   TR.files = files; if (!TR.pasteOn) { TR.pasteOn = true; document.addEventListener("paste", e => { if (S.tab !== "traders" || e.defaultPrevented || !e.clipboardData) return; const f = [...e.clipboardData.files].filter(x => /^image\//.test(x.type)); if (f.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); TR.files(f); } }); }
   $("#tr-text", v).oninput = e => { TR.text = e.target.value; };
@@ -6910,7 +6970,7 @@ async function fileToText(f, plain) {
     if (!txt.trim()) throw new Error("빈 엑셀입니다");
     return txt;
   }
-  if (isMailFile(f)) { const D = await nmDocs(f), T = D.map(d => mailSheet(d.text, d.subj, d.at)).filter(Boolean); if (D.length > 1 && T.length) return T[0].split("\n")[0] + "\n" + [...new Set(T.flatMap(t => t.split("\n").slice(1)))].join("\n"); return T[0] || D[0]?.text || ""; }
+  if (isMailFile(f)) { const D = await nmDocs(f), T = D.map(d => mailSheet(d.text, d.subj, d.at, d.tbl)).filter(Boolean); if (D.length > 1 && T.length) return T[0].split("\n")[0] + "\n" + [...new Set(T.flatMap(t => t.split("\n").slice(1)))].join("\n"); return T[0] || D[0]?.text || ""; }
   return await f.text();
 }
 // 끌어다 놓기: 카드 어디에 놓아도 됨(브라우저가 파일을 열어버리지 않게)
@@ -7670,6 +7730,8 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 222, who: ["admin"], t: "[출고통보 › 쿠팡] 쿠팡 메일에 그림으로 붙은 출고표(FC · HUB · PLT · 주소 · Phone)도 읽음 — 출고일 · 입금코드는 메일 글에서 찾아 붙임. 표 캡처만 넣어도 됨" },
+  { b: 222, who: ["admin"], t: "[출고통보 › 트레이더스] 거꾸로 찍힌 확정리스트 사진도 읽음" },
   { b: 221, who: ["admin"], t: "트레이더스: 세로로 긴 확정리스트 사진이 카톡으로 잘못 읽혀 멈추던 것 고침" },
   { b: 220, who: ["admin"], t: "트레이더스: 옆으로 누운 확정리스트 사진도 돌려서 읽음" },
   { b: 219, who: ["admin"], t: "[출고통보 › 트레이더스] 확정번호 공유 양식이 비어 나오던 것 고침 — 확정번호가 있으면 지출결의서를 내기 전에도 바로 들어감" },
