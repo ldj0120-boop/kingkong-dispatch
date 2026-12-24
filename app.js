@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "225";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "226";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2418,6 +2418,7 @@ function viewTraders(v) {
   // 확정리스트 사진: 이미 있는 건(카톡에서 읽은 것)에 확정번호 · 금액을 붙이고, 없으면 새 줄
   const doc = e => { const z = { n: 0, u: 0, d: 0, z: 0, no: [], lost: [], tm: [], pd: [], lg: 0 }, nm = e.s?.name || "", src = `리퍼브 확정리스트 사진${e.qty ? ` · ${won(e.qty)}EA` : ""} — 종이와 대조`, x = e.no ? putNo(e.no, e.s) : ""; let r = e.no && R.find(q => q.no === e.no);
     if (!r && !x && nm && e.wd) r = R.filter(q => q.store === nm && !q.no && !q.extra && !q.closed && q.day && trGap(q.day, e.wd) >= -1 && trGap(q.day, e.wd) <= 7).sort((a, b) => Math.abs(trGap(a.day, e.wd)) - Math.abs(trGap(b.day, e.wd)))[0];
+    if (r && r.fin) { r.fin = ""; r.off = true; r.notes = [...(r.notes || []).filter(t => !/^이미 끝난 건/.test(t)), `이미 끝난 건${r.paid ? ` — 지출결의서 ${dLabel(r.paid)} 냄` : ""}${r.sent ? ` · 배차 요청 ${dLabel(r.sent)} 보냄` : ""} · 사진을 다시 넣어 꺼내 둠(체크 풀림)`]; }   /* b226: 숨어 있던(끝난) 건이면 표에 다시 보이게 */
     if (!r && x) { /* b225: 이미 낸 건이어도 줄은 만들되 체크 풀어 둠 — 넣을지는 사람이 고름 */ add({ s: e.s, no: e.no, amt: e.amt, day: e.wd, notes: [src, ...e.notes, x === "dup" ? `이 확정번호(${e.no})는 이미 확정번호 양식(지출결의서 낸 기록)에 있음 — 다시 내려면 체크` : `이미 지출결의서 낸 ${x} 건에 확정번호를 붙였음 — 다시 내려면 체크`] }, { off: true, dg: 1 }); if (x === "dup") z.d = 1; else z.no.push(x); return z; }
     if (!r) { add({ s: e.s, no: e.no, amt: e.amt, day: e.wd, notes: [src, ...e.notes, ...(e.wd ? [`출고일이 리스트에 없어 작업일(${dLabel(e.wd)})로 넣음 — 다르면 고치기`] : []), "PLT가 리스트에 없음 — PLT를 넣거나 카톡을 넣으면 배차 요청이 나옴"] }, { dg: 1 }); z.n = 1; return z; }
     const N = [src, ...e.notes]; let ch = x && x !== "dup"; if (e.no && !r.no) { r.no = e.no; ch = 1; }
@@ -7738,6 +7739,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 226, who: ["admin"], t: "트레이더스: 이미 끝나 숨은 건도 사진 넣으면 표에 다시 보임(체크 풀림)" },
   { b: 225, who: ["admin"], t: "트레이더스: 읽은 사진은 모두 표에 줄로 — 이미 낸 건은 체크만 풀어 둠" },
   { b: 224, who: ["admin"], t: "트레이더스: 도착지 = 킹콩 매장명 + 주소 · 사진마다 읽은 결과 표시" },
   { b: 223, who: ["admin"], t: "트레이더스 사진 읽기 빨라짐 — 카톡/종이 먼저 가르고 두 번 읽기 동시에" },
