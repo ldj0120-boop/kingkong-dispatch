@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "237";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "238";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -6125,7 +6125,7 @@ async function pushRoleSync(kind, name, pin) {
     L.push(key); localStorage.setItem("kk_push_roles", JSON.stringify(L.slice(-20))); } catch (_) {}
 }
 function bindBell(btn, kind, name, pin) {
-  try { Presence.set(kind, name, pin); } catch (_) {}   /* b139: 기능 사용 감시(와치독) 끔 — 본사 결정 */
+  try { Presence.set(kind, name, pin); Usage.start(); } catch (_) {}   /* b238: 기능 사용 기록 다시 켬(30일 더) */
   pushRoleSync(kind, name, pin);
   if (!btn) return; btn.classList.toggle("on", Push.on());
   btn.onclick = async () => { const t0 = btn.textContent; btn.disabled = true; btn.textContent = "서버 알림 확인 중…";
@@ -7794,6 +7794,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 238, who: ["admin"], t: "기능 사용 기록 다시 켬 — 30일 모아 안 쓰는 기능 판단" },
   { b: 237, who: ["admin", "store"], t: "매장 앱 새 화면 — 모든 매장 · 공지 맨 위 · 공급전략사이트 첫 화면" },
   { b: 236, who: ["admin", "store"], t: "매장 앱 단순 화면 시안 — 테스트 매장에만" },
   { b: 235, who: ["admin", "center"], t: "접속 현황 계정별 합계(접속한 날 · 최근 14일) · 물류비 단가 기록(본사 · 센터만)" },
@@ -7963,6 +7964,48 @@ const Access = {
 //  b117 — 기능 사용 감시(와치독): 화면에 보인 버튼(seen) · 누른 버튼(used)을 하루 단위로 모아 DB(feature_usage)에
 //   본사 '접속 현황' 맨 위 카드에서 계정별(기본 진천센터) 30일 동안 한 번도 안 누른 기능 = 삭제 후보
 // =====================================================================
+// b238: 30일 더 모으려고 기록만 다시 켬(2026-12-28~). 집계는 Supabase에서 feature_usage로 봄 — 화면 카드는 없음
+const WD_CTL = "button,a.btn,label.btn,.po-entry,summary,[role=button],[role=tab],.fchip,.su-btn";
+const WD_VAL = ["cbd", "ctab", "cct", "gt", "tab", "chan", "cbk", "ck", "fk", "su", "view", "cbis", "w", "dr", "rio", "ak", "cd", "ct", "pcate", "kind"];
+function wdKey(el) {
+  const c = el && el.closest && el.closest(WD_CTL); if (!c || c.closest("tbody,.kcard,.m-card,.gal-grid,.rc-item,[data-id],.toast,#app-loading")) return null;
+  const lab = (c.innerText || c.getAttribute("aria-label") || c.title || "").split("\n").map(x => x.trim()).filter(Boolean).slice(0, 2).join(" ").replace(/\d[\d,.]*/g, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (/^(←|✕|×|닫기|뒤로|← 닫기|← 뒤로|취소)$/.test(lab) || /^(←|✕)/.test(lab) && lab.length <= 4) return null;   // 창 닫기 · 뒤로는 기능이 아님
+  let k = "";
+  if (c.id && !/^(a\d|ck\d)/.test(c.id)) k = "#" + c.id;
+  else for (const a of c.getAttributeNames()) { if (!a.startsWith("data-") || a === "data-au") continue; const n = a.slice(5), v = c.getAttribute(a); k = n + (v && v.length <= 20 && WD_VAL.includes(n) ? "=" + v : ""); break; }
+  if (!k) { if (!lab) return null; k = "t:" + lab; }
+  return { k, l: lab || k };
+}
+const Usage = {
+  buf: new Map(), t: 0,
+  add(x, s, u) { if (!x) return; const o = this.buf.get(x.k) || { k: x.k, l: x.l, s: 0, u: 0 }; o.s += s; o.u += u; if (x.l) o.l = x.l; this.buf.set(x.k, o); },
+  scan() {   // 하루에 한 번 · 이 기기에서 처음 보인 버튼만 seen
+    const c = Presence.cur; if (!c || document.hidden) return; const day = today(), sk = "kk_wd_seen_" + c.kind + ":" + c.name;
+    let seen; try { const o = JSON.parse(localStorage.getItem(sk) || "{}"); seen = o.d === day ? new Set(o.k) : new Set(); } catch (_) { seen = new Set(); }
+    let ch = false; $$(WD_CTL).forEach(e => { if (!(e.offsetParent || e.closest("details"))) return; const x = wdKey(e); if (x && !seen.has(x.k)) { seen.add(x.k); this.add(x, 1, 0); ch = true; } });
+    if (ch) try { localStorage.setItem(sk, JSON.stringify({ d: day, k: [...seen].slice(-600) })); } catch (_) {}
+  },
+  async flush() {
+    const c = Presence.cur; if (!c || !this.buf.size) return; const items = [...this.buf.values()].slice(0, 300); this.buf.clear();
+    try {
+      if (!LIVE) { const db = Demo.load(), d = today(), w = c.kind === "staff" ? "staff" : c.kind + ":" + c.name; db.usage ||= [];
+        items.forEach(it => { let r = db.usage.find(x => x.day === d && x.who === w && x.k === it.k); if (!r) db.usage.push(r = { day: d, who: w, k: it.k, label: it.l, seen: 0, used: 0, last_used: null }); r.seen += it.s; r.used += it.u; if (it.l) r.label = it.l; if (it.u) r.last_used = new Date().toISOString(); }); Demo.save(); return; }
+      const cl = await liveClient(); await cl.rpc("usage_push", { p_kind: c.kind, p_name: c.name, p_pin: c.pin, p_items: items });
+    } catch (_) {}
+  },
+  start() {
+    if (this.t || (typeof EMBED !== "undefined" && EMBED)) return;
+    document.addEventListener("click", e => { if (!Presence.cur) return; const x = wdKey(e.target); if (x) this.add(x, 0, 1); }, true);
+    document.addEventListener("change", e => { if (!Presence.cur || !e.target.matches || !e.target.matches("select[id],input[type=file][id],input[type=month][id],input[type=date][id]")) return; this.add({ k: "#" + e.target.id, l: (e.target.getAttribute("aria-label") || e.target.closest("label")?.innerText || e.target.id).split("\n")[0].replace(/\d[\d,.]*/g, "").trim().slice(0, 40) }, 0, 1); }, true);
+    this.t = setInterval(() => { this.scan(); this.flush(); }, 30e3); setTimeout(() => this.scan(), 4000);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.flush(); });
+  },
+  async list(from) {
+    if (!LIVE) return (Demo.load().usage || []).filter(r => r.day >= from);
+    const c = await liveClient(), out = []; for (let i = 0; ; i += 1000) { const L = unwrap(await c.from("feature_usage").select("*").gte("day", from).order("day").range(i, i + 999)) || []; out.push(...L); if (L.length < 1000) break; } return out;
+  },
+};
 
 
 
