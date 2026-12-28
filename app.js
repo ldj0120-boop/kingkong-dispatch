@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "238";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "239";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5615,7 +5615,7 @@ function storeRender() {
     if (seen !== today) { try { localStorage.setItem(k, today); } catch (e) {} setTimeout(() => { if (!document.querySelector(".sheet")) $("#s-ct")?.click(); }, 600); }
   }
   { const sh = $("#s-sh"); if (sh) sh.onclick = () => openSupplySite(Store.name); }
-  { const sd = $("#s-del"); if (sd) sd.onclick = () => storeForm(); } $("#s-scan").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) storeForm(null, { scan: f }); }; $("#s-inbox").onclick = () => openInbox("store"); { const sr = $("#s-rcv"); if (sr) sr.onclick = () => openRcvReport(); }  const stt = $("#s-tote"); if (stt) stt.onclick = () => openToteForm();
+  { const sd = $("#s-del"); if (sd) sd.onclick = () => storeForm(); } $("#s-scan").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) storeForm(null, { scan: f }); }; { const si = $("#s-inbox"); if (si) si.onclick = () => openInbox("store"); }   /* b239: 새 화면은 센터 알림 버튼이 자동으로 붙음(중복 없앰) */ { const sr = $("#s-rcv"); if (sr) sr.onclick = () => openRcvReport(); }  const stt = $("#s-tote"); if (stt) stt.onclick = () => openToteForm();
   $$(".m-card, .ss-car").forEach(b => b.onclick = () => { const d = ST.rows.find(x => x.id === +b.dataset.id); isTote(d) ? storeToteDetail(d) : isOut(d) ? storeOutDetail(d) : storeDetail(d); });
   bindSyncChip();
   const ta = $("#to-admin"); if (ta) ta.onclick = e => { e.preventDefault(); location.hash = ""; location.reload(); };
@@ -5646,7 +5646,7 @@ function storeSimpleHtml(rows, open, fin, L, FX) {
     ${IN_UNREAD.store ? `<button type="button" class="ss-alert" data-ssinbox>🔔 센터 알림 새로 옴 <b>${IN_UNREAD.store}건</b> ›</button>` : ""}
     <div class="ss-cars">${rcv.length ? `<div class="ss-day rd">물건 받았으면 눌러서 [입고 완료] — ${rcv.length}대</div>${rcv.map(line).join("")}` : ""}${day(`오늘 ${dLabel(today())}`, T0.filter(d => !rcv.includes(d)))}${day(`내일 ${dLabel(tm)}`, inc.filter(d => d.run_date === tm))}${dlv.length ? `<div class="ss-day">고객 배송 진행 중</div>${dlv.slice(0, 5).map(dline).join("")}` : ""}${inc.length || dlv.length || rcv.length ? "" : `<div class="empty">오늘 · 내일 들어올 차가 없습니다</div>`}</div>`}
     <details class="ss-more" id="ss-more"><summary>⋯ 더보기</summary><div class="ss-mg">
-      <button class="btn" id="s-inbox" type="button">센터 알림${IN_UNREAD.store ? ` <b class="nav-badge">${IN_UNREAD.store}</b>` : ""}</button>
+      <button class="btn" type="button" data-acct>⇄ 계정 전환</button>
       <label class="btn" for="s-scan">📷 배송 요청서 찍기</label><input type="file" id="s-scan" accept="image/*" capture="environment" hidden>
       <button class="btn bell" id="s-bell">${bellLabel()}</button><button class="btn" id="s-man">사용 설명서</button>
       ${(NOTI.all || []).some(m => m.ack_at || (m.pin_until || "") < today()) ? `<button type="button" class="btn" data-ntcpast>📢 지난 공지</button>` : ""}
@@ -7794,6 +7794,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 239, who: ["store"], t: "매장 앱: 자주 쓰는 버튼 크게 · 더보기 가운데 · 계정 전환 · 센터 알림 중복 없앰" },
   { b: 238, who: ["admin"], t: "기능 사용 기록 다시 켬 — 30일 모아 안 쓰는 기능 판단" },
   { b: 237, who: ["admin", "store"], t: "매장 앱 새 화면 — 모든 매장 · 공지 맨 위 · 공급전략사이트 첫 화면" },
   { b: 236, who: ["admin", "store"], t: "매장 앱 단순 화면 시안 — 테스트 매장에만" },
