@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "239";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "240";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -5638,6 +5638,7 @@ function storeSimpleHtml(rows, open, fin, L, FX) {
   return `<div class="m ss">
     <div class="ss-ntc">${storeNoticeHtml()}</div>
     <div class="ss-top"><div><div class="ss-name">${esc(Store.name)}</div><button type="button" class="ss-ct${ct ? "" : " need"}" id="s-ct">☎ ${ct ? `담당 ${esc(ST.info.contact_name || "")} ${esc(ST.info.contact_phone || "")}` : "입출고 담당자 연락처 넣기"}</button>${modeTag()}</div><button type="button" class="ss-dots" data-sv="more" aria-label="더보기">⋯${IN_UNREAD.store ? `<b class="ss-dotb">${IN_UNREAD.store}</b>` : ""}</button></div>
+    <div class="ss-setup"></div>
     ${list ? `<div class="m-tabs" role="group" aria-label="보기">${[["open", `진행 중 ${open.length}`], ["done", `끝난 요청 ${fin.length}`], ["all", "전체"]].map(([k, l]) => `<button data-st="${k}" aria-pressed="${ST.tab === k}">${l}</button>`).join("")}</div>
       <div class="m-list">${focusBar(FX)}${L.length ? L.map(d => isTote(d) ? storeToteCard(d) : isOut(d) ? storeOutCard(d) : storeDelCard(d)).join("") : `<div class="empty">해당하는 건이 없습니다</div>`}</div>`
     : `<div class="ss-hero"><span>오늘 들어올 차</span><b>${T0.length}대<small> · ${plt} PLT</small></b></div>
@@ -5650,7 +5651,7 @@ function storeSimpleHtml(rows, open, fin, L, FX) {
       <label class="btn" for="s-scan">📷 배송 요청서 찍기</label><input type="file" id="s-scan" accept="image/*" capture="environment" hidden>
       <button class="btn bell" id="s-bell">${bellLabel()}</button><button class="btn" id="s-man">사용 설명서</button>
       ${(NOTI.all || []).some(m => m.ack_at || (m.pin_until || "") < today()) ? `<button type="button" class="btn" data-ntcpast>📢 지난 공지</button>` : ""}
-      <div id="st-ship" class="ss-ship">${stShipHtml()}</div></div></details>
+      <div class="fs-row ss-fs"><span class="muted">글자 크기</span>${fsHtml()}</div><div id="st-ship" class="ss-ship">${stShipHtml()}</div></div></details>
     <p class="build">build ${BUILD} ${syncChipHtml()} · 시안 화면</p>
     <nav class="ss-nav"><button data-sv="today" aria-pressed="${!list}"><i>🏠</i>오늘</button><button data-sv="list" aria-pressed="${list}"><i>📋</i>요청 내역${open.length ? ` <b>${open.length}</b>` : ""}</button><button data-sv="more"><i>⋯</i>더보기</button></nav></div>`;
 }
@@ -6069,7 +6070,7 @@ function setupInject() {
   if (INAPP || !matchMedia("(pointer:coarse)").matches) return;               // 휴대폰에서만
   const id = Object.keys(SETUP_BELL).find(k => document.getElementById(k)); if (!id) return;   // 로그인 뒤 화면에서만
   if (isInstalled() && Push.on()) { $$(".setup-card").forEach(x => x.remove()); return; }
-  const head = document.querySelector(".m-head") || document.querySelector("#view"); if (!head || head.querySelector(".setup-card")) return;
+  const head = document.querySelector(".m-head") || document.querySelector(".ss-setup") || document.querySelector("#view");   /* b240: 매장 새 화면에도 처음 설정 카드 */ if (!head || head.querySelector(".setup-card")) return;
   head.insertAdjacentHTML("afterbegin", setupCardHtml()); setupBind();
 }
 new MutationObserver(() => { setupInject(); webInstallBar(); }).observe(document.getElementById("app") || document.body, { childList: true, subtree: true });
@@ -7794,6 +7795,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 240, who: ["store"], t: "매장 새 화면: 처음 설정(앱 설치 · 알림 켜기) 카드 · 글자 크기 다시 넣음" },
   { b: 239, who: ["store"], t: "매장 앱: 자주 쓰는 버튼 크게 · 더보기 가운데 · 계정 전환 · 센터 알림 중복 없앰" },
   { b: 238, who: ["admin"], t: "기능 사용 기록 다시 켬 — 30일 모아 안 쓰는 기능 판단" },
   { b: 237, who: ["admin", "store"], t: "매장 앱 새 화면 — 모든 매장 · 공지 맨 위 · 공급전략사이트 첫 화면" },
