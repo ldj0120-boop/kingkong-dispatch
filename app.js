@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "241";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "242";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2480,14 +2480,14 @@ const SET_TABS = [["setup", "기본 설정"], ["audit", "수정 기록"], ["acce
 const NT_TABS = [["notice", "쿠팡"], ["traders", "트레이더스"]];   // b204: 출고통보 안에서 거래처별로
 const fbBadge = () => S.fbN ? ` <span class="nav-badge" title="답변 기다리는 개선 요청">${S.fbN}</span>` : "";
 function render() {
-  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["new", "배차 요청"], ["notice", "출고통보"], ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["fb", "개선 요청"], ["setup", "설정"]];
+  const nav = EMBED ? [[S.tab, EMBED_LINKS ? "앱 설치 링크" : "통합 대장"]] : [["cost", "💰 물류비"], ["dash", "대시보드"], ["notice", "배차요청서"],   /* b242: 배차 요청 메뉴 뺌(앱 등록 60일 2건) · 출고통보 → 배차요청서 */ ["ledger", "통합 대장"], ["settle", "정산"], ["direct", "직출 알림"], ["fb", "개선 요청"], ["setup", "설정"]];
   const ntG = !EMBED && NT_TABS.some(([k]) => k === S.tab);
   const setG = !EMBED && SET_TABS.some(([k]) => k === S.tab);   // b182: 수정 기록 · 개선 요청 · 접속 현황은 설정 안으로
   app.innerHTML = `
   <div class="top"><div class="top-in">
     <div class="brand"><span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg></span>
       <span>킹콩 물류 배차·정산<small>${esc(CFG.COMPANY || "킹콩백화점")} · 쿠팡 · 센터 · 고객배송 통합 대장 <span class="build-pill">build ${BUILD}</span></small></span></div>
-    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) || (k === "notice" && ntG) ? 'aria-current="page"' : ""}>${l}${k === "fb" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
+    <nav class="nav" aria-label="메뉴">${nav.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k || (k === "setup" && setG) || (k === "notice" && (ntG || S.tab === "new")) ? 'aria-current="page"' : ""}>${l}${k === "fb" ? `<span id="nav-fb">${fbBadge()}</span>` : ""}${k === "cost" && S.costN ? ` <span class="nav-badge" title="이번 달 물류비 이상">${S.costN}</span>` : ""}</button>`).join("")}</nav>
     <span class="sp"></span>
     <label class="row" style="gap:6px;font-size:13px;font-weight:700;color:var(--muted)" title="기준 월"><input type="month" aria-label="기준 월" id="month" value="${S.month}" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--panel)"></label>
     ${EMBED ? `<a class="btn sm" href="${location.pathname}#ledger" target="_blank" rel="noopener">배차 앱 전체 열기 ↗</a>` : ""}${fsHtml()}<button class="btn sm bell" id="a-bell">${bellLabel()}</button><button type="button" class="btn sm" data-acct title="다른 매장 · 센터 화면으로">⇄ 계정 전환</button><button class="btn sm" id="man-btn" title="사용 설명서 · 입력 양식 안내">설명서 · 양식</button>
@@ -7803,6 +7803,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 242, who: ["admin"], t: "맨 위 메뉴: 배차 요청 뺌 · 출고통보 → 배차요청서" },
   { b: 241, who: ["admin", "center"], t: "물류비: 쿠팡 서브허브 출고 = 쿠팡 안 XLG 고정인수로 따로 보임" },
   { b: 240, who: ["store"], t: "매장 새 화면: 처음 설정(앱 설치 · 알림 켜기) 카드 · 글자 크기 다시 넣음" },
   { b: 239, who: ["store"], t: "매장 앱: 자주 쓰는 버튼 크게 · 더보기 가운데 · 계정 전환 · 센터 알림 중복 없앰" },
