@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "242";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "243";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -7699,7 +7699,7 @@ function costSaveHtml(SV) {
   const tot = SV.reduce((a, s) => a + s.save, 0);
   return `<div class="card save-card"><div class="row" style="justify-content:space-between"><h2>물류비 절감 솔루션</h2><span class="save-tot">예상 절감 <b>${won(tot)}원</b><small> / 이 기간</small></span></div>
     <p class="sub">이 기간 운행 실적에서 찾은 방법입니다. 금액은 모두 <b>예상</b>이고, 합차 · 경유 · 단가 협상은 더한물류와 확인한 뒤 적용하세요. 차량 적재 PLT는 톤수별 일반값으로 추정합니다.</p>
-    ${SV.length ? `<div class="save-list">${SV.map((s, i) => `<details class="save-it" ${i < 2 ? "open" : ""}><summary><span class="save-rank">${i + 1}</span><b>${esc(s.t)}</b><span class="sp"></span><span class="save-amt">${won(s.save)}원${s.est ? " <small>추정</small>" : ""}</span><span class="muted">${s.n}건</span></summary>
+    ${SV.length ? `<div class="save-list">${SV.map((s, i) => `<details class="save-it"><summary><span class="save-rank">${i + 1}</span><b>${esc(s.t)}</b><span class="sp"></span><span class="save-amt">${won(s.save)}원${s.est ? " <small>추정</small>" : ""}</span><span class="muted">${s.n}건</span></summary>
       <p>${esc(s.how)}</p>${(s.list || s.top || []).length ? `<ul>${(s.list || s.top).slice(0, 8).map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
       <div class="row" style="gap:6px"><button class="btn sm" data-sv="${i}">대상 ${s.ids.length}건 대장에서 보기</button>${["fixrate", "wait", "backhaul", "merge", "via"].includes(s.k) ? `<button class="btn sm ghost" data-svk="${i}">더한물류 협의 카톡 문구</button>` : ""}</div></details>`).join("")}</div>`
       : `<div class="muted">이 기간에는 뚜렷한 절감 방법을 찾지 못했습니다(운임이 들어온 건이 적거나 같은 구간 실적이 부족).</div>`}</div>`;
@@ -7803,6 +7803,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 243, who: ["admin"], t: "물류비 절감 솔루션: 처음엔 모두 접힘 · 제목 줄 누르면 펼침" },
   { b: 242, who: ["admin"], t: "맨 위 메뉴: 배차 요청 뺌 · 출고통보 → 배차요청서" },
   { b: 241, who: ["admin", "center"], t: "물류비: 쿠팡 서브허브 출고 = 쿠팡 안 XLG 고정인수로 따로 보임" },
   { b: 240, who: ["store"], t: "매장 새 화면: 처음 설정(앱 설치 · 알림 켜기) 카드 · 글자 크기 다시 넣음" },
