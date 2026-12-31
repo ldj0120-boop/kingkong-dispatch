@@ -9634,7 +9634,7 @@ const UNL = { L: null, at: 0 };
 const unlPlt = x => { const n = parseFloat(String(x.plt ?? "").replace(/[^0-9.]/g, "")); return isNaN(n) ? 0 : n; };
 const UnloadApi = {
   who: () => Center.name ? { p_kind: "center", p_name: Center.name, p_pin: Center.pin } : { p_kind: "staff", p_name: "", p_pin: "" },
-  canEdit: () => false,   // b246: 하차지는 구글드라이브 낙찰금액 파일을 서버가 3분마다 읽음(PC 꺼져도 됨, 올리기 버튼 없음) · PC가 켜져 있으면 저장 즉시 올림도 그대로 · 구글시트는 직출 알림만
+  canEdit: () => false,   // b246: 하차지는 구글드라이브 낙찰금액 파일을 서버가 1분마다 읽음(PC 꺼져도 됨, 올리기 버튼 없음) · PC가 켜져 있으면 저장 즉시 올림도 그대로 · 구글시트는 직출 알림만
   async list(force) { if (!force && UNL.L && UNL.at > Date.now() - 60000) return UNL.L;
     let L; if (!LIVE) L = Demo.load().unload_lots || []; else { const c = await liveClient(); L = unwrap(await c.rpc("unload_list", this.who())) || []; }
     UNL.L = L; UNL.at = Date.now(); return L; },

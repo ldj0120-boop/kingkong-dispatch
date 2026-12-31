@@ -4965,7 +4965,7 @@ create or replace function plt_hub_ok(p_name text, p_center text) returns boolea
 --   center = coalesce(substring(x->>3 from '([가-힣]{2,})\s*센[터타]') || '센터', case when x->>3 ~ '^\s*방도리' then '방도리센터' when x->>3 ~ '^\s*도척' then '도척센터' end, f.center)
 
 -- ===================================================================
--- b246 (2026-12-31) · 라이브 적용함 — 하차지 지정표 = 구글드라이브 '2026_쿠팡 낙찰금액.xlsx' (서버가 3분마다 읽음, PC 꺼져도 됨)
+-- b246 (2026-12-31) · 라이브 적용함 — 하차지 지정표 = 구글드라이브 '2026_쿠팡 낙찰금액.xlsx' (서버가 1분마다 읽음, PC 꺼져도 됨)
 --   · 읽는 곳: 킹콩 사이트와 같은 앱스크립트 웹앱(kingkong/낙찰금액_드라이브연결.gs, 금액 칸 없음). 주소 · 열쇠는 app_config 'drive_url'에만(이 저장소에 적지 않음)
 --   · PC 저장 즉시 올리기(unload_push)는 그대로 둠 — 같은 내용이면 아무것도 안 바꿈
 --   · 실패 기록 app_config 'drive_err' · 마지막 확인 'sheet_sync:낙찰금액드라이브'(150분 넘게 멈추면 kk_sync_watch 알림)
@@ -5006,7 +5006,8 @@ begin
           with a as (select coalesce(v ->> 'bid_date', '') bd, coalesce(v ->> 'lot_no', '') lot, coalesce(v ->> 'cate', '') cate, coalesce(v ->> 'fc', '') fc, coalesce(v ->> 'plt', '') plt, coalesce(v ->> 'dest', '') dest from jsonb_array_elements(w) v),
                b as (select coalesce(bid_date::text, ''), coalesce(lot_no, ''), coalesce(cate, ''), coalesce(fc, ''), coalesce(plt, ''), coalesce(dest, '') from unload_lots where bid_date >= lo)
           select exists ((select * from a except all select * from b) union all (select * from b except all select * from a)) into diff;
-          if diff then n := unload_replace(w, 'drive:' || coalesce(j ->> 'name', '')); msg := '올림 ' || n || '줄'; else msg := '하차지 같음 ' || n || '줄'; end if;
+          if (j ->> 'mtime')::numeric / 1000 <= extract(epoch from coalesce((select value::timestamptz from app_config where key = 'unload_push_at'), 'epoch'::timestamptz)) then msg := 'PC가 더 최신 — 그대로';   -- 받아 둔 옛 내용이 PC가 방금 올린 것을 덮지 않게
+          elsif diff then n := unload_replace(w, 'drive:' || coalesce(j ->> 'name', '')); msg := '올림 ' || n || '줄'; else msg := '하차지 같음 ' || n || '줄'; end if;
           seen := (j ->> 'id') || '|' || (j ->> 'mtime');
           insert into app_config(key, value) values ('drive_seen', seen) on conflict (key) do update set value = excluded.value;
         end if;
@@ -5022,4 +5023,4 @@ begin
   return msg;
 end $f$;
 revoke all on function kk_drive_sync() from public, anon, authenticated;
-select cron.schedule('kk-drive-sync', '*/3 * * * *', 'select public.kk_drive_sync()');
+select cron.schedule('kk-drive-sync', '* * * * *', 'select public.kk_drive_sync()');
