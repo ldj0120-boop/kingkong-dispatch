@@ -6,7 +6,7 @@
    ===================================================================== */
 (() => {
 "use strict";
-const BUILD = "244";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
+const BUILD = "245";             // 화면 오른쪽 위(관리자) · 맨 아래(휴대폰)에 보이는 빌드 번호 — 고칠 때마다 1씩 올림
 const CFG = window.KK_CONFIG || {};
 // 태성로지스틱스 · 태성물류 = 더한물류(같은 곳). 옛 링크 · 카톡 이름도 더한물류로
 const VENDOR_ALIAS = { "태성로지스틱스": "더한물류", "태성물류": "더한물류", "태성": "더한물류" };
@@ -2586,6 +2586,7 @@ function viewCost(v) {
     </div>
     ${costAlertHtml(CA)}
     ${costSaveHtml(SV)}
+    <div class="card" id="bs-guess"><h2>🚚 본사차량 추측</h2><p class="muted">불러오는 중…</p></div>
     <div class="card"><h2>정확도 검증</h2><p class="sub">빨간 항목은 정확도 계산에 들어갑니다. 누르면 그 건만 보이고, 줄을 누르면 고칠 수 있습니다. 금액은 더한물류만 고칠 수 있으니 질문으로 남겨 주세요.</p>
       <div class="chk-grid">${checks.map(([k, l, desc, f, strictF]) => { const n = R.filter(f).length; return `<button class="chk ${n ? (strictF ? "bad" : "warn") : "ok"}" data-chk="${k}" aria-pressed="${c.check === k}"><b>${n}</b><span>${l}</span><small>${desc}</small></button>`; }).join("")}</div>
       ${sel ? `<div class="tbl-wrap" style="margin-top:12px;max-height:360px"><table class="tbl"><thead><tr><th>#</th><th>운행일</th><th>유형</th><th>구간</th><th class="r">PLT</th><th>톤</th><th>기사</th><th class="r">기본</th><th class="r">추가</th><th>사유</th><th class="r">운임표</th><th>출처</th></tr></thead><tbody>
@@ -2596,7 +2597,7 @@ function viewCost(v) {
   </div>`;
   $$("[data-ck]", v).forEach(b => b.onclick = () => { c[b.dataset.ck] = b.dataset.cv; viewCost(v); });
   $$("[data-chk]", v).forEach(b => b.onclick = () => { c.check = c.check === b.dataset.chk ? "" : b.dataset.chk; viewCost(v); });
-  bindCostExtras(v, CA, SV); bindCtab();
+  bindCostExtras(v, CA, SV); bindCtab(); bsGuessLoad($("#bs-guess", v));
   $$("tr[data-id]", v).forEach(tr => tr.onclick = () => openEdit(S.rowsAll.find(d => d.id === +tr.dataset.id)));
   $$("tr[data-tb]", v).forEach(tr => tr.onclick = () => { const [L, t] = TB[+tr.dataset.tb]; admIds(L, `${t} — ${L.length}건`); });
   $$("[data-kl]", v).forEach(el => el.onclick = () => { const [L, t] = KL[+el.dataset.kl]; admIds(L, `${t} — ${L.length}건`); });
@@ -7695,6 +7696,37 @@ function openAnomalyList(A) {
   };
   draw();
 }
+// =====================================================================
+//  b245 — 🚚 본사차량 추측: 센터 출고내역서에 출고가 있는데 같은 매장으로 간 더한물류 배차(진천 · 이천센터 출발, 앞뒤 하루)가 없으면
+//   본사차량으로 간 것으로 봄. 나중에 더한물류 배차가 들어오면 그 줄은 저절로 빠짐(매번 새로 맞춰 봄 · 따로 저장 안 함)
+//   출고내역서에 '본사차량' 표시가 있는데 더한물류 배차도 있으면 '확인 필요'(이중 출고 · 잘못 청구 의심)
+// =====================================================================
+const BS = { days: 60 };
+async function bsGuessLoad(box) {
+  if (!box) return; const hi = today(), lo = addDays(hi, -BS.days); let F, D;
+  try { [F, D] = await Promise.all([sumShipFiles("admin"), Admin.costList(addDays(lo, -2), addDays(hi, 2))]); } catch (e) { box.innerHTML = `<h2>🚚 본사차량 추측</h2><div class="warn-box">불러오지 못했습니다 — ${esc(e.message)}</div>`; return; }
+  const core = x => String(x || "").replace(/\s/g, "").replace(/점$|㈜|\(주\)/g, ""), G = {};
+  shipMerge(F || []).filter(x => x.kind === "center" && x.way === "센터" && x.date >= lo && x.date <= hi && x.store && !/하차지\s*없음/.test(x.store)).forEach(x => {
+    const k = x.date + "|" + x.center + "|" + x.store, g = G[k] ||= { date: x.date, center: x.center, store: x.store, plt: 0, cats: {}, bon: false, all: true };
+    g.plt += x.qty; g.cats[x.cat] = (g.cats[x.cat] || 0) + x.qty; const b = /본사\s*차량/.test(x.route || ""); g.bon ||= b; g.all &&= b; });
+  const Dv = (D || []).filter(d => d.status !== "canceled" && d.status !== "deleted" && /^(진천|이천)\s*센[터타]?|^(진천|이천)센터/.test(d.from_place || ""));
+  const hit = g => { const c = core(g.store); return c ? Dv.filter(d => (String(d.to_place || "") + " " + String(d.via_place || "")).replace(/\s/g, "").includes(c) && Math.abs((Date.parse(d.run_date) - Date.parse(g.date)) / 864e5) <= 1) : []; };
+  const guess = [], chk = []; Object.values(G).forEach(g => { const h = hit(g); if (!h.length) guess.push(g); else if (g.all) chk.push({ ...g, h }); });
+  guess.sort((a, b) => b.date.localeCompare(a.date) || a.store.localeCompare(b.store, "ko")); chk.sort((a, b) => b.date.localeCompare(a.date));
+  const cat = g => Object.entries(g.cats).sort((a, b) => b[1] - a[1]).map(([c, q]) => `${c} ${Math.round(q * 10) / 10}`).join(" · "), sumP = guess.reduce((a, g) => a + g.plt, 0);
+  const byM = {}; guess.forEach(g => { const m = g.date.slice(0, 7); (byM[m] ||= { n: 0, p: 0 }); byM[m].n++; byM[m].p += g.plt; });
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">🚚 본사차량 추측 <small class="muted">최근 ${BS.days}일</small></h2><div class="row" style="gap:6px">${[30, 60, 90].map(n => `<button type="button" class="fchip" data-bsd="${n}" aria-pressed="${BS.days === n}">${n}일</button>`).join("")}</div></div>
+    <p class="sub">센터 <b>출고내역서</b>에 출고가 있는데, 같은 매장으로 간 <b>더한물류 배차</b>(진천 · 이천센터 출발, 앞뒤 하루)가 없으면 본사차량으로 간 것으로 봅니다. 나중에 더한물류 배차가 들어오면 그 줄은 <b>저절로 빠집니다</b>.</p>
+    <div class="kpis" style="margin:8px 0"><div class="kpi"><div class="l">본사차량 추측</div><div class="v num">${guess.length}건</div><div class="s">${Math.round(sumP)} PLT · ${Object.entries(byM).sort().reverse().map(([m, x]) => `${+m.slice(5)}월 ${x.n}건`).join(" · ") || "-"}</div></div>
+      <div class="kpi${chk.length ? " alert" : ""}"><div class="l">확인 필요</div><div class="v num">${chk.length}건</div><div class="s">본사차량 표시인데 더한물류 배차도 있음</div></div></div>
+    ${guess.length ? `<div class="tbl-wrap" style="max-height:380px"><table class="tbl"><thead><tr><th>출고일</th><th>출발</th><th>매장</th><th class="r">PLT</th><th>품목</th><th>근거</th></tr></thead><tbody>
+      ${guess.map(g => `<tr><td>${dLabel(g.date)}</td><td>${esc(g.center || "")}</td><td><b>${esc(g.store)}</b></td><td class="r num">${Math.round(g.plt * 10) / 10}</td><td class="muted">${esc(cat(g))}</td><td>${g.all ? `<span class="tag kt-center">출고내역서 '본사차량'</span>` : `<span class="tag kt-other">더한물류 배차 없음</span>`}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">이 기간 본사차량으로 보이는 출고가 없습니다.</p>`}
+    ${chk.length ? `<details style="margin-top:10px" open><summary><b>확인 필요 ${chk.length}건</b> <span class="muted">— 출고내역서엔 '본사차량'인데 같은 매장 더한물류 배차가 있음(이중 출고 · 잘못 청구 의심)</span></summary><div class="tbl-wrap" style="max-height:300px;margin-top:6px"><table class="tbl"><thead><tr><th>출고일</th><th>매장</th><th class="r">PLT</th><th>더한물류 배차</th></tr></thead><tbody>
+      ${chk.map(g => `<tr><td>${dLabel(g.date)}</td><td><b>${esc(g.store)}</b></td><td class="r num">${Math.round(g.plt * 10) / 10}</td><td>${g.h.map(d => `<span class="bs-d" data-id="${d.id}" role="button" tabindex="0">${dLabel(d.run_date)} ${esc(d.from_place)}→${esc(d.to_place)} ${d.plt_qty ?? "?"}PLT · ${d.base_fare ? won(d.base_fare) + "원" : "금액 미입력"}</span>`).join("<br>")}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+    <p class="hint" style="margin:6px 0 0">매장 이름 · 날짜(앞뒤 하루)로 맞춘 추측입니다. 같은 매장에 하루 두 번 나간 날은 틀릴 수 있어요.</p>`;
+  $$("[data-bsd]", box).forEach(b => b.onclick = () => { BS.days = +b.dataset.bsd; box.innerHTML = `<h2>🚚 본사차량 추측</h2><p class="muted">불러오는 중…</p>`; bsGuessLoad(box); });
+  $$(".bs-d", box).forEach(b => b.onclick = () => { const d = (D || []).find(x => x.id === +b.dataset.id); if (d && typeof openEdit === "function") openEdit(d); });
+}
 function costSaveHtml(SV) {
   const tot = SV.reduce((a, s) => a + s.save, 0);
   return `<div class="card save-card"><div class="row" style="justify-content:space-between"><h2>물류비 절감 솔루션</h2><span class="save-tot">예상 절감 <b>${won(tot)}원</b><small> / 이 기간</small></span></div>
@@ -7803,6 +7835,7 @@ function centerDesk() {
 
 // b183: 바뀐 점은 짧게(한 줄 40자 안팎) · 최근 것만 남김. 예전 기록은 git 기록에 있음
 const CHANGES = [
+  { b: 245, who: ["admin"], t: "물류비 › 점검: 본사차량 추측 표(출고내역서엔 있는데 더한물류 배차 없는 출고)" },
   { b: 244, who: ["admin", "center"], t: "물류비 건별 · 목록: 유형 칸을 거래처 기준(트레이더스 · 서비스솔루션 등)으로" },
   { b: 243, who: ["admin"], t: "물류비 절감 솔루션: 처음엔 모두 접힘 · 제목 줄 누르면 펼침" },
   { b: 242, who: ["admin"], t: "맨 위 메뉴: 배차 요청 뺌 · 출고통보 → 배차요청서" },
