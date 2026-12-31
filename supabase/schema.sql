@@ -5006,7 +5006,7 @@ begin
           with a as (select coalesce(v ->> 'bid_date', '') bd, coalesce(v ->> 'lot_no', '') lot, coalesce(v ->> 'cate', '') cate, coalesce(v ->> 'fc', '') fc, coalesce(v ->> 'plt', '') plt, coalesce(v ->> 'dest', '') dest from jsonb_array_elements(w) v),
                b as (select coalesce(bid_date::text, ''), coalesce(lot_no, ''), coalesce(cate, ''), coalesce(fc, ''), coalesce(plt, ''), coalesce(dest, '') from unload_lots where bid_date >= lo)
           select exists ((select * from a except all select * from b) union all (select * from b except all select * from a)) into diff;
-          if (j ->> 'mtime')::numeric / 1000 <= extract(epoch from coalesce((select value::timestamptz from app_config where key = 'unload_push_at'), 'epoch'::timestamptz)) then msg := 'PC가 더 최신 — 그대로';   -- 받아 둔 옛 내용이 PC가 방금 올린 것을 덮지 않게
+          if (j ->> 'mtime')::numeric / 1000 <= extract(epoch from coalesce((select value::timestamptz from app_config where key = 'unload_push_at'), 'epoch'::timestamptz)) - 120 then msg := 'PC가 더 최신 — 그대로';   -- 받아 둔 옛 내용이 PC가 방금 올린 것을 덮지 않게
           elsif diff then n := unload_replace(w, 'drive:' || coalesce(j ->> 'name', '')); msg := '올림 ' || n || '줄'; else msg := '하차지 같음 ' || n || '줄'; end if;
           seen := (j ->> 'id') || '|' || (j ->> 'mtime');
           insert into app_config(key, value) values ('drive_seen', seen) on conflict (key) do update set value = excluded.value;
